@@ -109,4 +109,52 @@ class ReleaseAssetDownloaderTest {
         }
         assertTrue(folder.root.list()!!.isEmpty())
     }
+
+    @Test fun aPartialGiteeDownloadFallsBackWithASeparateFile() {
+        val connections = mutableListOf<FakeReleaseConnection>()
+        val http = ReleaseHttp({ url ->
+            (if (url.host == "gitee.com") FakeReleaseConnection(url, payload = ::partial, length = data.size.toLong())
+            else FakeReleaseConnection(url, payload = { data.inputStream() })).also { connections += it }
+        })
+        val progress = mutableListOf<Int>()
+        val result = ReleaseAssetDownloader(http, {}).downloadWithFallback(gitee(), { asset() }, folder.root, "app.apk",
+            ReleaseHttp.Cancellation(), { progress += it }) { assertArrayEquals(data, it.readBytes()) }
+
+        assertEquals(listOf("gitee.com", "api.github.com"), connections.map { it.url.host })
+        assertNull(connections.last().getRequestProperty("Range"))
+        assertTrue(connections.all { it.disconnected })
+        assertTrue(0 in progress)
+        assertEquals(100, progress.last())
+        assertArrayEquals(data, result.readBytes())
+        assertEquals(listOf("app.apk"), folder.root.list()!!.toList())
+    }
+
+    @Test fun githubDownloadFailureAllowsGiteeWithoutMetadataButStillValidatesTheApk() {
+        val hosts = mutableListOf<String>()
+        val http = ReleaseHttp({ url ->
+            hosts += url.host
+            if (url.host == "gitee.com") FakeReleaseConnection(url, payload = { data.inputStream() })
+            else FakeReleaseConnection(url, 403)
+        })
+        var validated = false
+        val result = ReleaseAssetDownloader(http, {}).downloadWithFallback(asset(), { gitee() }, folder.root, "app.apk",
+            ReleaseHttp.Cancellation(), {}) { validated = true; assertArrayEquals(data, it.readBytes()) }
+
+        assertEquals(listOf("api.github.com", "github.com", "gitee.com"), hosts)
+        assertTrue(validated)
+        assertArrayEquals(data, result.readBytes())
+    }
+
+    @Test fun cancellationDoesNotSwitchProviders() {
+        val cancellation = ReleaseHttp.Cancellation()
+        val http = ReleaseHttp({ FakeReleaseConnection(it, payload = { data.inputStream() }, length = data.size.toLong()) })
+        assertThrows(IOException::class.java) {
+            ReleaseAssetDownloader(http, {}).downloadWithFallback(gitee(), { error("must not switch") },
+                folder.root, "app.apk", cancellation, { cancellation.cancel() }) { error("must not validate") }
+        }
+        assertTrue(folder.root.list()!!.isEmpty())
+    }
+
+    private fun gitee() = ReleaseAsset(0, 0, "",
+        "https://gitee.com/BennyLaw/AdsBanner/releases/download/v3.1.9/app.apk", ReleaseSource.GITEE)
 }

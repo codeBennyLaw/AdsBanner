@@ -7,16 +7,46 @@ import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.security.MessageDigest
 
-internal data class ReleaseAsset(val id: Long, val size: Long, val sha256: String, val browserUrl: String) {
+internal data class ReleaseAsset(
+    val id: Long,
+    val size: Long,
+    val sha256: String,
+    val browserUrl: String,
+    val source: ReleaseSource = ReleaseSource.GITHUB
+) {
     init {
-        require(id > 0 && size in 1..MAX_SIZE && sha256.matches(Regex("[a-fA-F0-9]{64}"))) { "安装包信息不完整" }
+        val hasDigest = sha256.matches(SHA256)
+        require(size in 0..MAX_SIZE && (sha256.isEmpty() || hasDigest) &&
+            (source != ReleaseSource.GITHUB || (id > 0 && size > 0 && hasDigest))) { "安装包信息不完整" }
     }
-    val apiUrl get() = "https://api.github.com/repos/codeBennyLaw/AdsBanner/releases/assets/$id"
-    companion object { const val MAX_SIZE = 100L * 1024 * 1024 }
+    val apiUrl get() = "${source.api}/releases/assets/$id"
+    companion object {
+        const val MAX_SIZE = 100L * 1024 * 1024
+        private val SHA256 = Regex("[a-fA-F0-9]{64}")
+    }
 }
 
-/** Retry the asset endpoint with Range; use the public download route if it remains unavailable. */
+/** Keep a partial download within its source and verify it before replacing the saved APK. */
 internal class ReleaseAssetDownloader(private val http: ReleaseHttp, private val pause: (Long) -> Unit = Thread::sleep) {
+    fun downloadWithFallback(asset: ReleaseAsset, fallback: () -> ReleaseAsset, directory: File, fileName: String,
+        cancellation: ReleaseHttp.Cancellation, progress: (Int) -> Unit, validate: (File) -> Unit): File {
+        try {
+            return download(asset, directory, fileName, cancellation, progress, validate)
+        } catch (primary: Exception) {
+            cancellation.check()
+            try {
+                val alternate = fallback()
+                progress(0)
+                return download(alternate, directory, fileName, cancellation, progress, validate)
+            } catch (secondary: Exception) {
+                cancellation.check()
+                if (secondary is ReleaseHttp.Failure && secondary.status == 404) throw primary
+                secondary.addSuppressed(primary)
+                throw secondary
+            }
+        }
+    }
+
     fun download(asset: ReleaseAsset, directory: File, fileName: String, cancellation: ReleaseHttp.Cancellation,
         progress: (Int) -> Unit, validate: (File) -> Unit): File {
         require(fileName == File(fileName).name && fileName.endsWith(".apk")) { "安装包文件名无效" }
@@ -28,36 +58,11 @@ internal class ReleaseAssetDownloader(private val http: ReleaseHttp, private val
             if (lastPercent != value) { lastPercent = value; progress(value) }
         }
         try {
-            var attempt = 0
-            while (part.length() < asset.size) {
-                cancellation.check()
-                val address = if (attempt < 2 || asset.browserUrl.isBlank()) asset.apiUrl else asset.browserUrl
-                try {
-                    receive(asset, address, part, cancellation) { received -> report((received * 100 / asset.size).toInt().coerceAtMost(99)) }
-                    if (part.length() != asset.size) throw EOFException("安装包未下载完整")
-                } catch (error: IOException) {
-                    cancellation.check()
-                    // A final read may fail after the entire file was written; integrity is checked below.
-                    if (part.length() == asset.size) break
-                    val denied = error is ReleaseHttp.Failure && error.status in setOf(401, 403, 404)
-                    if (attempt >= 2 || (!denied && !ReleaseHttp.retryable(error))) throw error
-                    attempt = if (denied) 2 else attempt + 1
-                    pause(250L * attempt)
-                }
+            transfer(asset, part, cancellation) { received, total ->
+                if (total > 0) report((received * 100 / total).toInt().coerceAtMost(99))
             }
             cancellation.check()
-            val digest = MessageDigest.getInstance("SHA-256")
-            part.inputStream().buffered().use { input ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    cancellation.check()
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    digest.update(buffer, 0, count)
-                }
-            }
-            val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-            check(actual.equals(asset.sha256, true)) { "安装包校验失败，请重新下载" }
+            if (asset.sha256.isNotEmpty()) verifyDigest(part, asset.sha256, cancellation)
             validate(part)
             cancellation.check()
             if (target.exists() && !target.delete()) throw IOException("无法替换旧安装包")
@@ -67,8 +72,49 @@ internal class ReleaseAssetDownloader(private val http: ReleaseHttp, private val
         } finally { part.delete() }
     }
 
+    private fun transfer(asset: ReleaseAsset, part: File, cancellation: ReleaseHttp.Cancellation,
+        progress: (Long, Long) -> Unit) {
+        if (asset.source == ReleaseSource.GITEE) {
+            receive(asset, asset.browserUrl, part, cancellation, progress)
+            return
+        }
+        var attempt = 0
+        while (true) {
+            cancellation.check()
+            val address = if (attempt < 2 || asset.browserUrl.isBlank()) asset.apiUrl else asset.browserUrl
+            try {
+                receive(asset, address, part, cancellation, progress)
+                if (part.length() != asset.size) throw EOFException("安装包未下载完整")
+                return
+            } catch (error: IOException) {
+                cancellation.check()
+                // A final read can fail after all bytes arrive. The digest still has to match.
+                if (part.length() == asset.size) return
+                val denied = error is ReleaseHttp.Failure && error.status in setOf(401, 403, 404, 429)
+                if (attempt >= 2 || (!denied && !ReleaseHttp.retryable(error))) throw error
+                attempt = if (denied) 2 else attempt + 1
+                pause(250L * attempt)
+            }
+        }
+    }
+
+    private fun verifyDigest(part: File, expected: String, cancellation: ReleaseHttp.Cancellation) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        part.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                cancellation.check()
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        check(actual.equals(expected, true)) { "安装包校验失败，请重新下载" }
+    }
+
     private fun receive(asset: ReleaseAsset, address: String, part: File, cancellation: ReleaseHttp.Cancellation,
-        progress: (Long) -> Unit) {
+        progress: (Long, Long) -> Unit) {
         val offset = part.length()
         val connection = http.open(address, ReleaseHttp.BINARY,
             if (offset > 0) mapOf("Range" to "bytes=$offset-") else emptyMap(), cancellation)
@@ -87,7 +133,9 @@ internal class ReleaseAssetDownloader(private val http: ReleaseHttp, private val
                 0L // Servers which ignore Range must restart, never append a second copy.
             }
             val length = connection.contentLengthLong
-            if (length > asset.size - start) throw IOException("安装包大小不符")
+            val limit = asset.size.takeIf { it > 0 } ?: ReleaseAsset.MAX_SIZE
+            if (length > limit - start) throw IOException("安装包大小不符")
+            val total = asset.size.takeIf { it > 0 } ?: (if (length >= 0) start + length else 0L)
             connection.inputStream.use { input ->
                 RandomAccessFile(part, "rw").use { output ->
                     output.setLength(start)
@@ -99,10 +147,12 @@ internal class ReleaseAssetDownloader(private val http: ReleaseHttp, private val
                         val count = input.read(buffer)
                         if (count < 0) break
                         received += count
-                        if (received > asset.size) throw IOException("安装包大小不符")
+                        if (received > limit) throw IOException("安装包大小不符")
                         output.write(buffer, 0, count)
-                        progress(received)
+                        progress(received, total)
                     }
+                    if (received == 0L || (length >= 0 && received - start != length) ||
+                        (total > 0 && received != total)) throw EOFException("安装包未下载完整")
                 }
             }
         } finally {

@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 仅用于检查更新时读取 GitHub Release、下载安装包，不采集任何数据 -->
+    <!-- 仅用于检查更新、识别网络地区、下载安装包和读取历史更新日志 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 应用内下载完成后直接调起系统安装器 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

@@ -23,6 +23,9 @@ import com.adsbanner.clean.R
 import com.adsbanner.clean.core.AppForeground
 import com.adsbanner.clean.ui.MainActivity
 import com.adsbanner.clean.update.ApkInstaller
+import com.adsbanner.clean.update.ReleaseAsset
+import com.adsbanner.clean.update.ReleaseCatalog
+import com.adsbanner.clean.update.ReleaseSource
 import com.adsbanner.clean.update.UpdateDownloader
 import java.io.File
 
@@ -42,8 +45,8 @@ class UpdateDownloadService : Service() {
         private const val READY_ID = 3002
 
         private const val EXTRA_URL = "url"
-        private const val EXTRA_FILE = "file"
-        private const val EXTRA_VERSION = "version"
+        private const val EXTRA_TAG = "tag"
+        private const val EXTRA_SOURCE = "source"
         private const val EXTRA_ASSET = "asset_id"
         private const val EXTRA_SIZE = "asset_size"
         private const val EXTRA_DIGEST = "asset_digest"
@@ -53,16 +56,15 @@ class UpdateDownloadService : Service() {
         /** MainActivity 读取：下载完成后待安装的文件路径 */
         const val EXTRA_INSTALL_PATH = "install_path"
 
-        fun start(context: Context, url: String, fileName: String, version: String,
-            assetId: Long, assetSize: Long, assetDigest: String) {
+        internal fun start(context: Context, update: ReleaseCatalog.Result.New) {
             val appContext = context.applicationContext
             val intent = Intent(appContext, UpdateDownloadService::class.java).apply {
-                putExtra(EXTRA_URL, url)
-                putExtra(EXTRA_FILE, fileName)
-                putExtra(EXTRA_VERSION, version)
-                putExtra(EXTRA_ASSET, assetId)
-                putExtra(EXTRA_SIZE, assetSize)
-                putExtra(EXTRA_DIGEST, assetDigest)
+                putExtra(EXTRA_URL, update.asset.browserUrl)
+                putExtra(EXTRA_TAG, update.tag)
+                putExtra(EXTRA_SOURCE, update.asset.source.name)
+                putExtra(EXTRA_ASSET, update.asset.id)
+                putExtra(EXTRA_SIZE, update.asset.size)
+                putExtra(EXTRA_DIGEST, update.asset.sha256)
             }
             runCatching {
                 ContextCompat.startForegroundService(appContext, intent)
@@ -87,13 +89,22 @@ class UpdateDownloadService : Service() {
         // A second tap must not start another writer or replace the active task's version.
         if (handle != null) return START_NOT_STICKY
         val url = intent?.getStringExtra(EXTRA_URL)
-        val fileName = intent?.getStringExtra(EXTRA_FILE)
-        version = intent?.getStringExtra(EXTRA_VERSION).orEmpty()
+        val tag = intent?.getStringExtra(EXTRA_TAG)
+        val sourceName = intent?.getStringExtra(EXTRA_SOURCE)
+        val source = ReleaseSource.entries.firstOrNull { it.name == sourceName }
 
-        if (url.isNullOrBlank() || fileName.isNullOrBlank()) {
+        if (url.isNullOrBlank() || tag.isNullOrBlank() || source == null) {
             stopSelf()
             return START_NOT_STICKY
         }
+        val asset = runCatching {
+            ReleaseAsset(intent.getLongExtra(EXTRA_ASSET, 0L), intent.getLongExtra(EXTRA_SIZE, 0L),
+                intent.getStringExtra(EXTRA_DIGEST).orEmpty(), url, source)
+        }.getOrElse {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        version = tag.removePrefix("v")
 
         try { startForegroundWithProgress(0) } catch (error: Exception) {
             Log.w(TAG, "无法启动更新下载: ${error.javaClass.simpleName}")
@@ -106,12 +117,8 @@ class UpdateDownloadService : Service() {
 
         handle = UpdateDownloader.download(
             context = this,
-            url = url,
-            fileName = fileName,
-            assetId = intent.getLongExtra(EXTRA_ASSET, 0L),
-            assetSize = intent.getLongExtra(EXTRA_SIZE, 0L),
-            assetDigest = intent.getStringExtra(EXTRA_DIGEST).orEmpty(),
-            version = version,
+            asset = asset,
+            tag = tag,
             onProgress = { percent -> handler.post { if (generation == ticket) updateProgress(percent) } },
             onComplete = { file -> handler.post { if (generation == ticket) onDownloaded(file) } },
             onError = { reason -> handler.post { if (generation == ticket) onFailed(reason) } }

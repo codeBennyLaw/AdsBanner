@@ -30,6 +30,7 @@ import com.adsbanner.clean.core.StatsStore
 import com.adsbanner.clean.service.InterceptNotifier
 import com.adsbanner.clean.service.KeepAliveService
 import com.adsbanner.clean.service.UpdateDownloadService
+import com.adsbanner.clean.update.ReleaseCatalog
 import com.adsbanner.clean.update.ApkInstaller
 import com.adsbanner.clean.update.ReleaseUpdates
 import com.google.android.material.card.MaterialCardView
@@ -197,22 +198,22 @@ class MainActivity : AppCompatActivity() {
         }.getOrNull() ?: "1.0.0"
 
         Thread {
-            val result = ReleaseUpdates.check(current)
+            val result = ReleaseUpdates.check(applicationContext, current)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 btnCheckUpdate.isEnabled = true
                 btnCheckUpdate.text = "检查更新"
                 if (UpdateDownloadService.isDownloading) { toast("正在下载更新，进度见通知栏"); return@runOnUiThread }
                 when (result) {
-                    is ReleaseUpdates.Result.New -> showUpdateDialog(result)
-                    ReleaseUpdates.Result.Current -> toast("当前已是最新版本")
-                    is ReleaseUpdates.Result.Failed -> toast("检查失败：${result.reason}")
+                    is ReleaseCatalog.Result.New -> showUpdateDialog(result)
+                    ReleaseCatalog.Result.Current -> toast("当前已是最新版本")
+                    is ReleaseCatalog.Result.Failed -> toast("检查失败：${result.reason}")
                 }
             }
         }.start()
     }
 
-    private fun showUpdateDialog(info: ReleaseUpdates.Result.New) {
+    private fun showUpdateDialog(info: ReleaseCatalog.Result.New) {
         val view = layoutInflater.inflate(R.layout.dialog_update, null)
         view.findViewById<TextView>(R.id.tvUpdateVersion).text = "版本 ${info.version}"
         val body = view.findViewById<TextView>(R.id.tvUpdateBody)
@@ -238,16 +239,10 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ 应用内下载更新
 
-    private fun startDownload(info: ReleaseUpdates.Result.New) {
+    private fun startDownload(info: ReleaseCatalog.Result.New) {
         if (UpdateDownloadService.isDownloading) { toast("正在下载更新，进度见通知栏"); return }
-        val url = info.downloadUrl
-        if (url.isNullOrBlank()) {
-            toast("该版本没有提供安装包")
-            return
-        }
         // 交给前台服务，切出应用也能继续下载
-        UpdateDownloadService.start(this, url, "AdsBanner-${info.version}.apk", info.version,
-            info.assetId, info.assetSize, info.assetDigest)
+        UpdateDownloadService.start(this, info)
         toast("已开始下载，进度见通知栏")
     }
 
