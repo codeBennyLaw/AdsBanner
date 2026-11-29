@@ -21,29 +21,23 @@ import io.noties.markwon.image.ImagesPlugin
 import io.noties.markwon.image.destination.ImageDestinationProcessor
 import io.noties.markwon.linkify.LinkifyPlugin
 import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.net.URI
 import java.time.Instant
 
 /**
- * 通过 GitHub Release 检查更新。
- *
- * 使用公开接口与 ETag 缓存，不依赖 GitHub 访问凭据。
+ * 提供应用内更新、历史日志及更新说明渲染。
  */
 object ReleaseUpdates {
 
     private const val OWNER = "codeBennyLaw"
     private const val REPO = "AdsBanner"
 
-    private const val API = "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
-
     const val REPOSITORY_URL = "https://github.com/$OWNER/$REPO"
 
     internal val http = ReleaseHttp()
+    internal val catalog = ReleaseCatalog(http)
     @Volatile private var diskCache: ReleaseNotesDiskCache? = null
-    private data class Latest(val body: JSONObject, val etag: String?)
-    @Volatile private var latest: Latest? = null
 
     private val notesRepository = ReleaseNotesRepository(SystemClock::elapsedRealtime,
         fetch = { page, etag ->
@@ -82,86 +76,9 @@ object ReleaseUpdates {
             if (releases.length() == ReleaseNotesRepository.PAGE_SIZE) page + 1 else null)
     }
 
-    sealed interface Result {
-        data class New(
-            val version: String,
-            val title: String,
-            val notes: String,
-            val downloadUrl: String?,
-            val pageUrl: String,
-            val assetId: Long = 0L,
-            val assetSize: Long = 0L,
-            val assetDigest: String = ""
-        ) : Result
-
-        data object Current : Result
-
-        data class Failed(val reason: String) : Result
-    }
-
     /** 阻塞请求，必须放在工作线程调用 */
-    fun check(currentVersion: String): Result {
-        return try {
-            val cached = latest
-            val response = http.text(API, cached?.etag)
-            val body = if (response.notModified) checkNotNull(cached).body else JSONObject(checkNotNull(response.body))
-            val result = parse(body, currentVersion)
-            latest = Latest(body, response.etag ?: cached?.etag.takeIf { response.notModified })
-            result
-        } catch (error: Exception) {
-            if (error is ReleaseHttp.Failure && error.status == 404) Result.Current
-            else Result.Failed(ReleaseHttp.reason(error))
-        }
-    }
-
-    private fun parse(json: JSONObject, currentVersion: String): Result {
-        val version = json.optString("tag_name").removePrefix("v")
-        if (!isNewer(version, currentVersion)) return Result.Current
-
-        val expected = "AdsBanner-release-v-${version.replace('.', '-')}.apk"
-        val assets = json.optJSONArray("assets")
-        var downloadUrl: String? = null
-        var selected: JSONObject? = null
-        if (assets != null) {
-            for (i in 0 until assets.length()) {
-                val asset = assets.optJSONObject(i) ?: continue
-                if (asset.optString("name") == expected) {
-                    downloadUrl = asset.optString("browser_download_url").ifBlank { null }
-                    selected = asset
-                    break
-                }
-            }
-        }
-
-        return Result.New(
-            version = version,
-            title = json.optString("name").ifBlank { version },
-            notes = json.optString("body"),
-            downloadUrl = downloadUrl,
-            pageUrl = json.optString("html_url").ifBlank { "$REPOSITORY_URL/releases" },
-            assetId = selected?.optLong("id") ?: 0L,
-            assetSize = selected?.optLong("size") ?: 0L,
-            assetDigest = selected?.optString("digest")?.removePrefix("sha256:").orEmpty()
-        )
-    }
-
-    /** 只有明确拿到比本机更高的版本，才认为有更新 */
-    internal fun isNewer(remote: String, local: String): Boolean {
-        val remoteParts = versionParts(remote) ?: return false
-        val localParts = versionParts(local) ?: return false
-        for (i in 0 until maxOf(remoteParts.size, localParts.size)) {
-            val a = remoteParts.getOrElse(i) { 0 }
-            val b = localParts.getOrElse(i) { 0 }
-            if (a != b) return a > b
-        }
-        return false
-    }
-
-    private fun versionParts(value: String): List<Int>? {
-        val parts = value.trim().removePrefix("v").split('.')
-        if (parts.isEmpty() || parts.size > 4) return null
-        return parts.map { it.toIntOrNull() ?: return null }
-    }
+    internal fun check(context: Context, currentVersion: String): ReleaseCatalog.Result =
+        catalog.check(currentVersion, UpdateNetwork.preferredSource(context, http))
 
     /** Shared complete Markdown for update prompts and history; retain the view's themed context only. */
     fun renderMarkdown(context: Context, target: TextView, markdown: String) {

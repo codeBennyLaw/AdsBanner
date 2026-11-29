@@ -1,8 +1,11 @@
 package com.adsbanner.clean.update
 
 import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import androidx.core.content.pm.PackageInfoCompat
 import com.adsbanner.clean.BuildConfig
 import java.io.File
 
@@ -13,21 +16,18 @@ object UpdateDownloader {
         fun cancel() = cancellation.cancel()
     }
 
-    fun download(context: Context, url: String, fileName: String,
-        assetId: Long, assetSize: Long, assetDigest: String, version: String,
+    internal fun download(context: Context, asset: ReleaseAsset, tag: String,
         onProgress: (Int) -> Unit, onComplete: (File) -> Unit, onError: (String) -> Unit): Handle {
         val handle = Handle()
         val app = context.applicationContext
+        val version = tag.removePrefix("v")
         Thread({
             try {
-                val asset = ReleaseAsset(assetId, assetSize, assetDigest, url)
-                val file = ReleaseAssetDownloader(ReleaseUpdates.http).download(asset, File(app.cacheDir, "updates"),
-                    fileName, handle.cancellation, onProgress) { part ->
-                    val info = app.packageManager.getPackageArchiveInfo(part.absolutePath, 0)
-                    @Suppress("DEPRECATION")
-                    val code = if (Build.VERSION.SDK_INT >= 28) info?.longVersionCode else info?.versionCode?.toLong()
-                    check(info?.packageName == app.packageName && code != null && code > BuildConfig.VERSION_CODE &&
-                        info.versionName == version) { "安装包版本或包名不符" }
+                val file = ReleaseAssetDownloader(ReleaseUpdates.http).downloadWithFallback(
+                    asset, { ReleaseUpdates.catalog.assetForTag(asset.source.other, tag, handle.cancellation) },
+                    File(app.cacheDir, "updates"), "AdsBanner-$version.apk", handle.cancellation, onProgress
+                ) { part ->
+                    validatePackage(app, part, version)
                 }
                 if (!handle.cancelled) onComplete(file)
             } catch (error: Exception) {
@@ -39,4 +39,21 @@ object UpdateDownloader {
         }, "AdsBanner-update").apply { isDaemon = true }.start()
         return handle
     }
+
+    @Suppress("DEPRECATION")
+    private fun validatePackage(context: Context, apk: File, version: String) {
+        val manager = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val info = manager.getPackageArchiveInfo(apk.absolutePath, flags)
+        check(info != null && info.packageName == context.packageName && info.versionName == version &&
+            PackageInfoCompat.getLongVersionCode(info) > BuildConfig.VERSION_CODE) { "安装包版本或包名不符" }
+        val installed = manager.getPackageInfo(context.packageName, flags)
+        val installedSigners = currentSigners(installed)
+        check(installedSigners.isNotEmpty() && installedSigners == currentSigners(info)) { "安装包签名不符" }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun currentSigners(info: PackageInfo) =
+        (if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures)
+            .orEmpty().toSet()
 }

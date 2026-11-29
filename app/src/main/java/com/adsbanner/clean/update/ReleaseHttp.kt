@@ -6,12 +6,12 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 
-/** Public GitHub transport; conditional headers never follow a redirect. */
+/** Public release transport; conditional headers never follow a redirect. */
 internal class ReleaseHttp(
     private val connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
     private val pause: (Long) -> Unit = Thread::sleep
 ) {
-    class Failure(val status: Int, val rateLimited: Boolean = false) : IOException("GitHub HTTP $status")
+    class Failure(val status: Int, val rateLimited: Boolean = false) : IOException("HTTP $status")
     class Cancellation {
         @Volatile var cancelled = false
             private set
@@ -37,7 +37,7 @@ internal class ReleaseHttp(
     data class Text(val body: String?, val etag: String?, val notModified: Boolean)
 
     fun open(address: String, accept: String, headers: Map<String, String> = emptyMap(),
-        cancellation: Cancellation = Cancellation()): HttpURLConnection {
+        cancellation: Cancellation = Cancellation(), timeoutMillis: Int? = null): HttpURLConnection {
         var url = URL(address)
         repeat(5) { hop ->
             cancellation.check()
@@ -45,8 +45,8 @@ internal class ReleaseHttp(
             val connection = connect(url)
             try {
                 cancellation.attach(connection)
-                connection.connectTimeout = 8_000
-                connection.readTimeout = if (accept == BINARY) 20_000 else 12_000
+                connection.connectTimeout = timeoutMillis ?: 8_000
+                connection.readTimeout = timeoutMillis ?: if (accept == BINARY) 20_000 else 12_000
                 connection.instanceFollowRedirects = false
                 connection.setRequestProperty("Accept", accept)
                 connection.setRequestProperty("User-Agent", "AdsBanner")
@@ -76,23 +76,31 @@ internal class ReleaseHttp(
         throw IOException("下载跳转次数过多")
     }
 
-    fun text(address: String, etag: String? = null): Text {
-        repeat(2) { attempt ->
+    fun text(address: String, etag: String? = null, cancellation: Cancellation = Cancellation(),
+        retry: Boolean = true, timeoutMillis: Int? = null): Text {
+        val attempts = if (retry) 2 else 1
+        val accept = if (address.startsWith("https://api.github.com/")) JSON else "application/json"
+        repeat(attempts) { attempt ->
             val connection = try {
-                open(address, JSON, etag?.let { mapOf("If-None-Match" to it) }.orEmpty())
+                open(address, accept, etag?.let { mapOf("If-None-Match" to it) }.orEmpty(), cancellation, timeoutMillis)
             } catch (error: IOException) {
-                if (attempt == 1 || !retryable(error)) throw error
+                cancellation.check()
+                if (attempt == attempts - 1 || !retryable(error)) throw error
                 pause(250L)
                 return@repeat
             }
             try {
                 val unchanged = connection.responseCode == 304
                 val body = if (unchanged) null else connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                Cancellation().check()
+                cancellation.check()
                 return Text(body, connection.getHeaderField("ETag"), unchanged)
             } catch (error: IOException) {
-                if (attempt == 1 || !retryable(error)) throw error
-            } finally { connection.disconnect() }
+                cancellation.check()
+                if (attempt == attempts - 1 || !retryable(error)) throw error
+            } finally {
+                cancellation.detach(connection)
+                connection.disconnect()
+            }
             pause(250L)
         }
         throw IOException("无法获取更新信息")
@@ -106,14 +114,14 @@ internal class ReleaseHttp(
             (error !is InterruptedIOException || error is SocketTimeoutException) &&
             (error !is Failure || (!error.rateLimited && error.status in setOf(408, 500, 502, 503, 504)))
         fun reason(error: Throwable) = when (error) {
-            is SocketTimeoutException -> "连接 GitHub 超时，请检查网络后重试"
-            is Failure -> if (error.rateLimited) "GitHub 访问次数已达上限，请稍后重试" else when (error.status) {
+            is SocketTimeoutException -> "连接更新服务超时，请检查网络后重试"
+            is Failure -> if (error.rateLimited) "访问次数已达上限，请稍后重试" else when (error.status) {
                 401, 403 -> "暂时无法访问更新，请稍后重试"
                 404 -> "该版本的安装包暂时不可用"
                 429 -> "请求过于频繁，请稍后重试"
                 else -> "更新服务暂时不可用（${error.status}）"
             }
-            is java.net.UnknownHostException, is java.net.ConnectException -> "无法连接 GitHub，请检查网络后重试"
+            is java.net.UnknownHostException, is java.net.ConnectException -> "无法连接更新服务，请检查网络后重试"
             else -> error.message ?: "网络异常，请重试"
         }
     }
