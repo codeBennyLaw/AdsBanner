@@ -51,7 +51,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvVersion: TextView
     private lateinit var btnCheckUpdate: TextView
     private lateinit var linkRepo: View
-    private lateinit var content: View
+    private lateinit var content: PageLayout
     private lateinit var switchSplash: MaterialSwitch
     private lateinit var switchJump: MaterialSwitch
     private lateinit var switchKeepAlive: MaterialSwitch
@@ -311,7 +311,7 @@ class MainActivity : AppCompatActivity() {
             val bars = insets.getInsetsIgnoringVisibility(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            content.setPadding(
+            content.setPagePadding(
                 sidePadding + bars.left,
                 topPadding + bars.top,
                 sidePadding + bars.right,

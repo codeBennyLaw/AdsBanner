@@ -1,5 +1,10 @@
 <resources>
-    <dimen name="page_gutter">20dp</dimen>
+    <dimen name="page_gutter">16dp</dimen>
+    <dimen name="page_inset_bottom">24dp</dimen>
+    <dimen name="home_max_width">1120dp</dimen>
+    <dimen name="detail_max_width">760dp</dimen>
+    <dimen name="page_columns_min_width">664dp</dimen>
+    <dimen name="page_column_gap">20dp</dimen>
     <dimen name="corner_small">16dp</dimen>
     <dimen name="corner_control">24dp</dimen>
     <dimen name="corner_card">28dp</dimen>
