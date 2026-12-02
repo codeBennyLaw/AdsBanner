@@ -71,12 +71,13 @@ class TargetListActivity : AppCompatActivity() {
         list.itemAnimator = null
         loading = listDataLoading(this, list, header, getString(R.string.local_loading_apps))
         val listBottom = list.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { view, insets ->
+        val page = findViewById<PageLayout>(R.id.root)
+        ViewCompat.setOnApplyWindowInsetsListener(page) { _, insets ->
             val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
             // The keyboard occludes the viewport; the transparent navigation bar doesn't.
-            view.setPadding(bars.left, bars.top, bars.right, keyboard.bottom)
+            page.setPagePadding(bars.left, bars.top, bars.right, keyboard.bottom)
             list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight,
                 listBottom + (bars.bottom - keyboard.bottom).coerceAtLeast(0))
             insets

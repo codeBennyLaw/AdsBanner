@@ -1,33 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
+<com.adsbanner.clean.ui.PageLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
+    android:maxWidth="@dimen/detail_max_width"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
     android:orientation="vertical">
     <LinearLayout
+        style="@style/Page.Toolbar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="8dp">
+        android:layout_height="wrap_content">
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBack"
             style="@style/Button.AdsBanner.Back"
             android:layout_width="48dp"
             android:layout_height="wrap_content" />
         <TextView
+            style="@style/Text.ToolbarTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="8dp"
             android:id="@+id/tvPageTitle"
-            android:text="跳转拦截名单"
-            android:textSize="20sp"
-            android:fontFamily="sans-serif-medium"
-            android:textColor="@color/text_primary" />
+            android:text="跳转拦截名单" />
     </LinearLayout>
     <FrameLayout
         android:layout_width="match_parent"
@@ -39,8 +35,8 @@
             android:layout_height="match_parent"
             android:paddingHorizontal="@dimen/page_gutter"
             android:paddingTop="8dp"
-            android:paddingBottom="28dp"
+            android:paddingBottom="@dimen/page_inset_bottom"
             android:clipToPadding="false"
             android:scrollbars="none" />
     </FrameLayout>
-</LinearLayout>
+</com.adsbanner.clean.ui.PageLayout>
