@@ -84,7 +84,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
 
     private data class PendingSkip(val candidate: Candidate, val pkg: String, val bounds: Rect,
         val gesture: Boolean, val startedAt: Long, val windowId: Int, val startedUptime: Long,
-        val activity: String, val windowBounds: SkipTargetPolicy.Bounds?, val absentAt: Long? = null, val resultOnly: Boolean = false)
+        val activity: String, val windowBounds: SkipTargetPolicy.Bounds?, val absentAt: Long? = null,
+        val resultOnly: Boolean = false, val requiresWindowReplacement: Boolean = false)
     private data class FailedSkip(val node: AccessibilityNodeInfo, val label: String, val failures: Int, val failedAt: Long)
     private data class ValidatedTarget(val bounds: Rect, val nativeOnly: Boolean, val coordinateOnly: Boolean = false)
     private enum class SkipAction { DIRECT, COORDINATE_ONLY, UNSAFE }
@@ -235,8 +236,15 @@ class AdSkipAccessibilityService : AccessibilityService() {
                 scheduleSplashScan(0L)
             } else {
                 val keepResult = canFinishPendingAfterInteraction(event)
+                val waitForReplacement = !keepResult && pendingSkip?.let { pending ->
+                    SplashSkipConfirmationPolicy.canAwaitReplacementAfterInteraction(
+                        SystemClock.elapsedRealtime() - pending.startedAt, pkg == pending.pkg,
+                        pending.windowId, event.windowId, type == AccessibilityEvent.TYPE_VIEW_SCROLLED)
+                } == true
+                if (waitForReplacement) pendingSkip = pendingSkip?.copy(absentAt = null, requiresWindowReplacement = true)
                 splashSession.onUserInteraction()
-                stopSplashScan(preservePendingResult = keepResult, diagnosticReason = SplashScanEndReason.USER_INTERACTION)
+                stopSplashScan(preservePendingResult = keepResult || waitForReplacement,
+                    diagnosticReason = SplashScanEndReason.USER_INTERACTION)
             }
         }
         if (pendingSkip != null && !gestureInFlight) verifyPendingSkip(allowFallback = false)
@@ -545,6 +553,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
             // Window events can precede the declared Activity event. Keep only the pending result
             // until that identity is resolved; stopping the scan prevents any further click.
             if (root.windowId != pending.windowId) return true
+            if (pending.requiresWindowReplacement) return false
             if (pendingTargetMayRemain(root, pending)) return false
             val replacement = findReplacementSkip(root, pending)
             return if (replacement == null) true else { recycleNode(replacement); false }
@@ -762,7 +771,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
             val sameNode = refreshed && node.packageName?.toString() == pending.pkg
             val matches = sameNode && pendingOriginalLabelMatches(node, pending)
             if (pkg != pending.pkg) {
-                if (sameNode && !matches && (pkg == null || pkg in IGNORED_PACKAGES || pkg in imePackages)) {
+                if (!pending.requiresWindowReplacement && sameNode && !matches &&
+                    (pkg == null || pkg in IGNORED_PACKAGES || pkg in imePackages)) {
                     confirmPendingDisappearance()
                     return
                 }
@@ -773,7 +783,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
                 } else { clearPendingSkip(); scheduleSplashScan(100L) }
                 return
             }
-            val stillTarget = pendingTargetMayRemain(checkNotNull(root), pending, refreshed, matches)
+            val stillTarget = (pending.requiresWindowReplacement && root?.windowId == pending.windowId) ||
+                pendingTargetMayRemain(checkNotNull(root), pending, refreshed, matches)
             if (!stillTarget) {
                 // Countdown widgets can replace their node every tick; look for the same control before counting.
                 val replacement = findReplacementSkip(checkNotNull(root), pending)
@@ -875,7 +886,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
                     !hasSystemCover(root.windowId, screenWindows)) {
                     val screen = screenSize()
                     activityReplacement = SplashSkipConfirmationPolicy.replacedRemovedWindow(
-                        pending.windowBounds, currentBounds, original != null, refreshed, screen.x, screen.y)
+                        pending.windowBounds, currentBounds, original != null, screen.x, screen.y)
                 }
             } finally { recycleWindows(screenWindows) }
         }
