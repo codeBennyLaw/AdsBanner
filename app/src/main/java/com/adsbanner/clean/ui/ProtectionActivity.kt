@@ -90,9 +90,10 @@ class ProtectionActivity : AppCompatActivity() {
             "正在读取补充规则…", onContentReady = ::restoreEditorWhenReady)
         actionsLoading = LocalPageLoading(this, findViewById(R.id.actionsList), findViewById(R.id.actionsLoading),
             "正在读取操作记录…", onContentReady = ::restoreEditorWhenReady)
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { view, insets ->
+        val page = findViewById<PageLayout>(R.id.root)
+        ViewCompat.setOnApplyWindowInsetsListener(page) { _, insets ->
             val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(bars.left, bars.top, bars.right, 0)
+            page.setPagePadding(bars.left, bars.top, bars.right, 0)
             scroll.setPadding(0, 0, 0, bars.bottom)
             insets
         }

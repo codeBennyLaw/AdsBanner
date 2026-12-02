@@ -64,6 +64,10 @@
         <item name="cardPreventCornerOverlap">false</item>
     </style>
 
+    <style name="Card.AdsBanner.Group">
+        <item name="cardCornerRadius">@dimen/corner_small</item>
+    </style>
+
     <style name="Text.Metric" parent="">
         <item name="android:textColor">@color/stats_ink</item>
         <item name="android:textSize">32sp</item>
@@ -74,22 +78,35 @@
     <style name="Setting.Row" parent="">
         <item name="android:orientation">horizontal</item>
         <item name="android:gravity">center_vertical</item>
-        <item name="android:paddingHorizontal">20dp</item>
-        <item name="android:paddingVertical">14dp</item>
-        <item name="android:minHeight">76dp</item>
+        <item name="android:paddingHorizontal">16dp</item>
+        <item name="android:paddingVertical">12dp</item>
+        <item name="android:minHeight">64dp</item>
     </style>
 
     <style name="Setting.Section" parent="Text.Section">
-        <item name="android:layout_marginStart">20dp</item>
-        <item name="android:layout_marginTop">24dp</item>
+        <item name="android:layout_marginStart">4dp</item>
+        <item name="android:layout_marginTop">20dp</item>
         <item name="android:layout_marginBottom">8dp</item>
+        <item name="android:accessibilityHeading">true</item>
     </style>
 
     <style name="Setting.Divider" parent="">
         <item name="android:layout_height">1dp</item>
-        <item name="android:layout_marginHorizontal">20dp</item>
+        <item name="android:layout_marginHorizontal">16dp</item>
         <item name="android:background">@color/divider</item>
         <item name="android:importantForAccessibility">no</item>
+    </style>
+
+    <style name="Page.Toolbar" parent="">
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">@dimen/page_gutter</item>
+        <item name="android:paddingVertical">4dp</item>
+    </style>
+
+    <style name="Text.ToolbarTitle" parent="Text.RowTitle">
+        <item name="android:textSize">20sp</item>
     </style>
 
     <style name="ShapeAppearance.AdsBanner.Control" parent="">

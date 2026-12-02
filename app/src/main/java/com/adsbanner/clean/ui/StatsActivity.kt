@@ -132,9 +132,10 @@ class StatsActivity : AppCompatActivity() {
         }
         val listBottom = list.paddingBottom
         val heatmapBottom = heatmapScroll.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { view, insets ->
+        val page = findViewById<PageLayout>(R.id.root)
+        ViewCompat.setOnApplyWindowInsetsListener(page) { _, insets ->
             val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(bars.left, bars.top, bars.right, 0)
+            page.setPagePadding(bars.left, bars.top, bars.right, 0)
             // Keep the viewport edge-to-edge; only the final scroll position avoids the bar.
             list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, listBottom + bars.bottom)
             heatmapScroll.setPadding(heatmapScroll.paddingLeft, heatmapScroll.paddingTop,

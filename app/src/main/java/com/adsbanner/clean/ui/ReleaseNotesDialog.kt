@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -142,19 +141,11 @@ internal object ReleaseNotesDialog {
     }
 
     private fun showDetails(activity: AppCompatActivity, release: ReleaseNote, source: View): Dialog {
-        val content = activity.layoutInflater.inflate(R.layout.dialog_update, null)
-        content.findViewById<View>(R.id.tvUpdateVersion).visibility = View.GONE
-        content.findViewById<TextView>(R.id.tvUpdatePublished).apply {
-            visibility = View.VISIBLE
-            text = "发布时间：${ReleaseTime.format(release.publishedAt)}"
-        }
-        content.findViewById<View>(R.id.tvUpdateHeading).visibility = View.GONE
-        val body = content.findViewById<TextView>(R.id.tvUpdateBody)
-        ReleaseUpdates.renderMarkdown(activity, body, release.notes)
-        val scroll = content.findViewById<ScrollView>(R.id.updateScroll)
-        scroll.layoutParams = scroll.layoutParams.apply {
-            height = (activity.resources.displayMetrics.heightPixels * .5f).toInt()
-        }
+        val content = activity.layoutInflater.inflate(R.layout.dialog_release_note_detail, null)
+        content.findViewById<TextView>(R.id.tvReleasePublished).text =
+            "发布时间：${ReleaseTime.format(release.publishedAt)}"
+        val body = content.findViewById<TextView>(R.id.tvReleaseNotesBody)
+        ReleaseUpdates.renderMarkdown(activity, body, release.notes, forReleaseHistory = true)
         return OriginDialog.Builder(activity, source)
             .setTitle("${release.version} 更新日志")
             .setView(content)

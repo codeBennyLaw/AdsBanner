@@ -6,148 +6,153 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical">
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/statsOverview"
-        style="@style/Card.AdsBanner"
+    <com.adsbanner.clean.ui.PageColumns
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        app:cardBackgroundColor="@color/stats_surface"
-        app:strokeWidth="0dp">
-        <LinearLayout
+        app:columnsMinWidth="600dp">
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/statsOverview"
+            style="@style/Card.AdsBanner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="20dp">
-            <TextView
-                android:id="@+id/tvStatCaption"
+            app:cardBackgroundColor="@color/stats_surface"
+            app:strokeWidth="0dp">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="今日拦截"
-                android:textSize="14sp"
-                android:textColor="@color/text_secondary" />
-            <TextView
-                android:id="@+id/tvStatCount"
+                android:orientation="vertical"
+                android:padding="20dp">
+                <TextView
+                    android:id="@+id/tvStatCaption"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="今日拦截"
+                    android:textSize="14sp"
+                    android:textColor="@color/text_secondary" />
+                <TextView
+                    android:id="@+id/tvStatCount"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="0"
+                    android:textSize="36sp"
+                    android:fontFeatureSettings="tnum"
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/stats_ink" />
+                <TextView
+                    android:id="@+id/tvSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textSize="13sp"
+                    android:textColor="@color/text_secondary" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <LinearLayout
+            android:id="@+id/filterRow"
+            android:layout_gravity="center_vertical"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical">
+            <com.adsbanner.clean.ui.StatsRangeSelector
+                android:id="@+id/toggleTime"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="0"
-                android:textSize="36sp"
-                android:fontFeatureSettings="tnum"
-                android:fontFamily="sans-serif-medium"
-                android:textColor="@color/stats_ink" />
-            <TextView
-                android:id="@+id/tvSummary"
+                android:background="@drawable/bg_range_track"
+                android:padding="4dp"
+                android:orientation="horizontal">
+                <androidx.appcompat.widget.AppCompatRadioButton
+                    android:id="@+id/btnTimeToday"
+                    style="@style/Widget.AdsBanner.RangeOption"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:text="今天" />
+                <androidx.appcompat.widget.AppCompatRadioButton
+                    android:id="@+id/btnTimeAll"
+                    style="@style/Widget.AdsBanner.RangeOption"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:text="全部时间" />
+            </com.adsbanner.clean.ui.StatsRangeSelector>
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textSize="13sp"
-                android:textColor="@color/text_secondary" />
-        </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
-    <LinearLayout
-        android:id="@+id/filterRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:orientation="vertical">
-        <com.adsbanner.clean.ui.StatsRangeSelector
-            android:id="@+id/toggleTime"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_range_track"
-            android:padding="4dp"
-            android:orientation="horizontal">
-            <androidx.appcompat.widget.AppCompatRadioButton
-                android:id="@+id/btnTimeToday"
-                style="@style/Widget.AdsBanner.RangeOption"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:text="今天" />
-            <androidx.appcompat.widget.AppCompatRadioButton
-                android:id="@+id/btnTimeAll"
-                style="@style/Widget.AdsBanner.RangeOption"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:text="全部时间" />
-        </com.adsbanner.clean.ui.StatsRangeSelector>
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:baselineAligned="false"
-            android:orientation="horizontal">
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnType"
-                style="@style/Button.AdsBanner.Tonal"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginEnd="8dp"
-                android:minWidth="0dp"
-                android:minHeight="48dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="12dp"
-                android:maxLines="2"
-                android:text="全部类型"
-                app:icon="@drawable/ic_expand_more"
-                app:iconSize="18dp"
-                app:iconPadding="4dp"
-                app:iconGravity="textEnd" />
-            <LinearLayout
-                android:id="@+id/sortControls"
-                android:clipToOutline="true"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1.2"
-                android:background="@drawable/bg_sort_controls"
                 android:baselineAligned="false"
-                android:gravity="center_vertical"
                 android:orientation="horizontal">
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSort"
-                    style="@style/Button.AdsBanner.Text"
+                    android:id="@+id/btnType"
+                    style="@style/Button.AdsBanner.Tonal"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
                     android:minWidth="0dp"
                     android:minHeight="48dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:paddingHorizontal="10dp"
+                    android:paddingHorizontal="12dp"
                     android:paddingVertical="12dp"
                     android:maxLines="2"
-                    android:text="@string/stats_sort_count"
+                    android:text="全部类型"
                     app:icon="@drawable/ic_expand_more"
                     app:iconSize="18dp"
                     app:iconPadding="4dp"
                     app:iconGravity="textEnd" />
-                <View
-                    android:layout_width="1dp"
-                    android:layout_height="24dp"
-                    android:background="@color/card_stroke"
-                    android:importantForAccessibility="no" />
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSortDirection"
-                    style="@style/Button.AdsBanner.Icon"
-                    android:layout_width="48dp"
+                <LinearLayout
+                    android:id="@+id/sortControls"
+                    android:clipToOutline="true"
+                    android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:minWidth="48dp"
-                    android:minHeight="48dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:paddingHorizontal="12dp"
-                    android:contentDescription="@string/stats_sort_toggle"
-                    app:icon="@drawable/ic_sort_descending"
-                    app:iconSize="22dp"
-                    app:iconPadding="0dp" />
+                    android:layout_weight="1.2"
+                    android:background="@drawable/bg_sort_controls"
+                    android:baselineAligned="false"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSort"
+                        style="@style/Button.AdsBanner.Text"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minWidth="0dp"
+                        android:minHeight="48dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="12dp"
+                        android:maxLines="2"
+                        android:text="@string/stats_sort_count"
+                        app:icon="@drawable/ic_expand_more"
+                        app:iconSize="18dp"
+                        app:iconPadding="4dp"
+                        app:iconGravity="textEnd" />
+                    <View
+                        android:layout_width="1dp"
+                        android:layout_height="24dp"
+                        android:background="@color/card_stroke"
+                        android:importantForAccessibility="no" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSortDirection"
+                        style="@style/Button.AdsBanner.Icon"
+                        android:layout_width="48dp"
+                        android:layout_height="match_parent"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:paddingHorizontal="12dp"
+                        android:contentDescription="@string/stats_sort_toggle"
+                        app:icon="@drawable/ic_sort_descending"
+                        app:iconSize="22dp"
+                        app:iconPadding="0dp" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
-    </LinearLayout>
+    </com.adsbanner.clean.ui.PageColumns>
     <TextView
         android:id="@+id/tvSortCaption"
         style="@style/Text.Section"

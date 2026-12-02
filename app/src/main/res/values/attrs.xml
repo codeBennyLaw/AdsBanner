@@ -1,0 +1,5 @@
+<resources>
+    <declare-styleable name="PageColumns">
+        <attr name="columnsMinWidth" format="dimension" />
+    </declare-styleable>
+</resources>
