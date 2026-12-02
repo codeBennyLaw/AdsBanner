@@ -7,6 +7,7 @@ import android.util.Log
 import com.adsbanner.clean.core.Prefs
 import com.adsbanner.clean.core.StatsStore
 import com.adsbanner.clean.service.KeepAliveService
+import com.adsbanner.clean.service.UpdateDownloadService
 
 /**
  * 开机 / 应用更新后恢复守护。
@@ -25,6 +26,7 @@ class BootReceiver : BroadcastReceiver() {
 
         Prefs.init(context)
         StatsStore.init(context)
+        if (action == Intent.ACTION_MY_PACKAGE_REPLACED) UpdateDownloadService.clearStaleUpdate(context)
         Log.i(TAG, "收到 $action，恢复守护")
         KeepAliveService.start(context)
     }

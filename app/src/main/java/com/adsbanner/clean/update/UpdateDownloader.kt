@@ -17,19 +17,20 @@ object UpdateDownloader {
     }
 
     internal fun download(context: Context, asset: ReleaseAsset, tag: String,
-        onProgress: (Int) -> Unit, onComplete: (File) -> Unit, onError: (String) -> Unit): Handle {
+        onProgress: (Int) -> Unit, onComplete: (File, Long) -> Unit, onError: (String) -> Unit): Handle {
         val handle = Handle()
         val app = context.applicationContext
         val version = tag.removePrefix("v")
         Thread({
             try {
+                var versionCode = 0L
                 val file = ReleaseAssetDownloader(ReleaseUpdates.http).downloadWithFallback(
                     asset, { ReleaseUpdates.catalog.assetForTag(asset.source.other, tag, handle.cancellation) },
-                    File(app.cacheDir, "updates"), "AdsBanner-$version.apk", handle.cancellation, onProgress
+                    ApkInstaller.updateDirectory(app), "AdsBanner-$version.apk", handle.cancellation, onProgress
                 ) { part ->
-                    validatePackage(app, part, version)
+                    versionCode = validatePackage(app, part, version)
                 }
-                if (!handle.cancelled) onComplete(file)
+                if (!handle.cancelled) onComplete(file, versionCode)
             } catch (error: Exception) {
                 if (!handle.cancelled) {
                     Log.w("AdsBanner", "更新下载失败: ${error.javaClass.simpleName}")
@@ -41,7 +42,7 @@ object UpdateDownloader {
     }
 
     @Suppress("DEPRECATION")
-    private fun validatePackage(context: Context, apk: File, version: String) {
+    private fun validatePackage(context: Context, apk: File, version: String): Long {
         val manager = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val info = manager.getPackageArchiveInfo(apk.absolutePath, flags)
@@ -50,6 +51,7 @@ object UpdateDownloader {
         val installed = manager.getPackageInfo(context.packageName, flags)
         val installedSigners = currentSigners(installed)
         check(installedSigners.isNotEmpty() && installedSigners == currentSigners(info)) { "安装包签名不符" }
+        return PackageInfoCompat.getLongVersionCode(info)
     }
 
     @Suppress("DEPRECATION")
