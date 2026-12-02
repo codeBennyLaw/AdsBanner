@@ -18,13 +18,6 @@
         android:textSize="14sp"
         android:fontFamily="sans-serif-medium" />
     <TextView
-        android:id="@+id/tvUpdatePublished"
-        style="@style/Text.RowSub"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:visibility="gone" />
-    <TextView
         android:id="@+id/tvUpdateHeading"
         style="@style/Text.Section"
         android:layout_width="match_parent"
