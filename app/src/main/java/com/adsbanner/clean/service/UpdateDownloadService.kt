@@ -213,6 +213,9 @@ class UpdateDownloadService : Service() {
             .setContentText("$percent%")
             .setProgress(100, percent, false)
             .setContentIntent(updateIntent(null))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
         return buildLiveUpdate(builder, percent, "$percent%")
     }
 
