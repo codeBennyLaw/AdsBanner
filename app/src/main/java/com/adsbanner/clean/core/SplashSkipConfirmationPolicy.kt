@@ -15,6 +15,12 @@ internal object SplashSkipConfirmationPolicy {
     fun awaitWindowResult(elapsed: Long, sameWindow: Boolean): Boolean =
         !sameWindow && elapsed in 0L until WINDOW_SETTLE_MS
 
+    /** A new page can report a scroll or click before the active window has caught up. */
+    fun canAwaitReplacementAfterInteraction(elapsed: Long, samePackage: Boolean,
+        originalWindowId: Int, eventWindowId: Int, scrollReport: Boolean): Boolean =
+        samePackage && elapsed in 0L until WINDOW_SETTLE_MS &&
+            (scrollReport || (originalWindowId >= 0 && eventWindowId >= 0 && originalWindowId != eventWindowId))
+
     /** An old window can remain listed while a verified new activity fully covers it. */
     fun originalWindowMayBeVisible(original: SkipTargetPolicy.Bounds?, current: SkipTargetPolicy.Bounds?,
         currentAbove: Boolean, activityChanged: Boolean): Boolean = original != null &&
@@ -23,8 +29,9 @@ internal object SplashSkipConfirmationPolicy {
 
     /** A new instance of the same Activity can replace the splash without changing its class name. */
     fun replacedRemovedWindow(original: SkipTargetPolicy.Bounds?, activeActivity: SkipTargetPolicy.Bounds?,
-        originalListed: Boolean, originalNodeReadable: Boolean, screenWidth: Int, screenHeight: Int): Boolean {
-        if (originalListed || originalNodeReadable || original == null || activeActivity == null) return false
+        originalListed: Boolean, screenWidth: Int, screenHeight: Int): Boolean {
+        // Providers may continue answering refresh() for detached views. Use the window list.
+        if (originalListed || original == null || activeActivity == null) return false
         // A window can extend past the display during its entry animation. Compare its visible area,
         // using the last display pixel as the outer edge to account for window-bounds rounding.
         val visible = SkipTargetPolicy.Bounds(maxOf(0, original.left), maxOf(0, original.top),

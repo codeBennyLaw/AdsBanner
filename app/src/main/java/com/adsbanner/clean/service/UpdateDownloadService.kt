@@ -20,7 +20,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.adsbanner.clean.R
-import com.adsbanner.clean.core.AppForeground
 import com.adsbanner.clean.ui.MainActivity
 import com.adsbanner.clean.update.ApkInstaller
 import com.adsbanner.clean.update.ReleaseAsset
@@ -32,9 +31,7 @@ import java.io.File
 /**
  * 更新包下载服务。
  *
- * 用前台服务而不是普通线程，是为了让下载在用户切出应用后也能跑完；
- * 下载完成时如果应用还在前台，直接拉起系统安装器，否则发一条通知，点通知回来再装
- * —— Android 10 起后台应用不允许启动 Activity，这是系统限制，绕不过去。
+ * 下载期间显示前台服务进度，完成后把同一条通知切换成待安装。
  */
 class UpdateDownloadService : Service() {
 
@@ -42,7 +39,7 @@ class UpdateDownloadService : Service() {
         private const val TAG = "AdsBanner"
         private const val CHANNEL_ID = "adsbanner_update"
         private const val PROGRESS_ID = 3001
-        private const val READY_ID = 3002
+        private const val FAILURE_ID = 3002
 
         private const val EXTRA_URL = "url"
         private const val EXTRA_TAG = "tag"
@@ -53,8 +50,13 @@ class UpdateDownloadService : Service() {
         @Volatile var isDownloading = false
             private set
 
-        /** MainActivity 读取：下载完成后待安装的文件路径 */
-        const val EXTRA_INSTALL_PATH = "install_path"
+        internal const val ACTION_INSTALL_UPDATE = "com.adsbanner.clean.action.INSTALL_UPDATE"
+
+        internal fun clearStaleUpdate(context: Context) {
+            if (ApkInstaller.clearStale(context)) {
+                NotificationManagerCompat.from(context).cancel(PROGRESS_ID)
+            }
+        }
 
         internal fun start(context: Context, update: ReleaseCatalog.Result.New) {
             val appContext = context.applicationContext
@@ -120,7 +122,7 @@ class UpdateDownloadService : Service() {
             asset = asset,
             tag = tag,
             onProgress = { percent -> handler.post { if (generation == ticket) updateProgress(percent) } },
-            onComplete = { file -> handler.post { if (generation == ticket) onDownloaded(file) } },
+            onComplete = { file, code -> handler.post { if (generation == ticket) onDownloaded(file, code) } },
             onError = { reason -> handler.post { if (generation == ticket) onFailed(reason) } }
         )
 
@@ -144,18 +146,13 @@ class UpdateDownloadService : Service() {
 
     // ------------------------------------------------------------------ 下载结果
 
-    private fun onDownloaded(file: File) {
+    private fun onDownloaded(file: File, versionCode: Long) {
         isDownloading = false
         handle = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
-
-        val hasPermission = ApkInstaller.hasInstallPermission(this)
-        // 只有应用还在前台时才能直接拉起安装器
-        val launched = hasPermission &&
-            AppForeground.visible &&
-            ApkInstaller.launch(this, file)
-
-        if (!launched) postReadyNotification(file, hasPermission)
+        ApkInstaller.remember(this, file, versionCode)
+        NotificationManagerCompat.from(this).cancel(FAILURE_ID)
+        val shown = postNotification(PROGRESS_ID, buildReadyNotification())
+        stopForeground(if (shown) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
@@ -164,7 +161,7 @@ class UpdateDownloadService : Service() {
         handle = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         postNotification(
-            READY_ID,
+            FAILURE_ID,
             NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("更新下载失败")
@@ -175,30 +172,15 @@ class UpdateDownloadService : Service() {
         stopSelf()
     }
 
-    private fun postReadyNotification(file: File, hasPermission: Boolean) {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_INSTALL_PATH, file.absolutePath)
-        }
-        val pending = PendingIntent.getActivity(
-            this,
-            1,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("更新已下载")
-            .setContentText(
-                if (hasPermission) "点击安装 AdsBanner $version"
-                else "点击继续，需要先允许 AdsBanner 安装应用"
-            )
-            .setAutoCancel(true)
+    private fun buildReadyNotification(): Notification {
+        val pending = updateIntent(ACTION_INSTALL_UPDATE)
+        val builder = updateNotification()
+            .setContentTitle("AdsBanner $version 已下载")
+            .setContentText("点击安装更新")
+            .setProgress(100, 100, false)
             .setContentIntent(pending)
-            .build()
-
-        postNotification(READY_ID, notification)
+            .addAction(Notification.Action.Builder(null, "安装", pending).build())
+        return buildLiveUpdate(builder, 100, "待安装")
     }
 
     // ------------------------------------------------------------------ 通知
@@ -219,31 +201,44 @@ class UpdateDownloadService : Service() {
         postNotification(PROGRESS_ID, buildProgressNotification(percent))
     }
 
-    private fun postNotification(id: Int, notification: Notification) {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        runCatching { NotificationManagerCompat.from(this).notify(id, notification) }
+    private fun postNotification(id: Int, notification: Notification): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        return runCatching { NotificationManagerCompat.from(this).notify(id, notification) }.isSuccess
     }
 
     private fun buildProgressNotification(percent: Int): Notification {
         val title = if (version.isBlank()) "正在下载更新" else "正在下载 AdsBanner $version"
-        val pending = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notify)
+        val builder = updateNotification()
             .setContentTitle(title)
             .setContentText("$percent%")
             .setProgress(100, percent, false)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(pending)
-            .build()
+            .setContentIntent(updateIntent(null))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
+        return buildLiveUpdate(builder, percent, "$percent%")
     }
+
+    private fun updateNotification(): Notification.Builder = Notification.Builder(this, CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_notify)
+        .setCategory(Notification.CATEGORY_PROGRESS)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setShowWhen(false)
+
+    private fun buildLiveUpdate(builder: Notification.Builder, progress: Int, shortText: String): Notification {
+        val liveUpdate = InterceptNotifier.LiveUpdate
+        if (!liveUpdate.isSupported()) return builder.build()
+        liveUpdate.applyStyle(builder, progress, shortText)
+        return liveUpdate.build(builder)
+    }
+
+    private fun updateIntent(action: String?): PendingIntent = PendingIntent.getActivity(
+        this, PROGRESS_ID,
+        Intent(this, MainActivity::class.java).setAction(action)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
 
     private fun ensureChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return

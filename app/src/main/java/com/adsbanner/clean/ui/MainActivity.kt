@@ -3,6 +3,7 @@ package com.adsbanner.clean.ui
 import android.Manifest
 import android.app.Dialog
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -23,7 +24,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.adsbanner.clean.R
 import com.adsbanner.clean.core.AccessibilityHelper
-import com.adsbanner.clean.core.AppForeground
 import com.adsbanner.clean.core.Prefs
 import com.adsbanner.clean.core.ProtectionStore
 import com.adsbanner.clean.core.StatsStore
@@ -62,6 +62,10 @@ class MainActivity : AppCompatActivity() {
     private var openingPage = false
     private var releaseNotesDialog: Dialog? = null
     private val protectionChanged: () -> Unit = { if (!isFinishing && !isDestroyed) refresh() }
+    private val updateChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshUpdateButton() }
+    private val installPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (ApkInstaller.hasInstallPermission(this)) ApkInstaller.pending(this)?.let(::installApk)
+    }
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -88,7 +92,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         openingPage = false
-        AppForeground.visible = true
+        UpdateDownloadService.clearStaleUpdate(this)
+        ApkInstaller.pendingPreferences(this).registerOnSharedPreferenceChangeListener(updateChanged)
+        refreshUpdateButton()
         ProtectionStore.addPolicyListener(protectionChanged)
         refresh()
         restoreLandscapeLayout()
@@ -112,7 +118,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         ProtectionStore.removePolicyListener(protectionChanged)
-        AppForeground.visible = false
+        ApkInstaller.pendingPreferences(this).unregisterOnSharedPreferenceChangeListener(updateChanged)
         super.onPause()
     }
 
@@ -189,6 +195,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun checkForUpdates() {
         if (UpdateDownloadService.isDownloading) { toast("正在下载更新，进度见通知栏"); return }
+        ApkInstaller.pending(this)?.let { installApk(it); return }
         if (!btnCheckUpdate.isEnabled) return
         btnCheckUpdate.isEnabled = false
         btnCheckUpdate.text = "检查中…"
@@ -202,7 +209,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 btnCheckUpdate.isEnabled = true
-                btnCheckUpdate.text = "检查更新"
+                refreshUpdateButton()
                 if (UpdateDownloadService.isDownloading) { toast("正在下载更新，进度见通知栏"); return@runOnUiThread }
                 when (result) {
                     is ReleaseCatalog.Result.New -> showUpdateDialog(result)
@@ -246,12 +253,20 @@ class MainActivity : AppCompatActivity() {
         toast("已开始下载，进度见通知栏")
     }
 
-    /** 从下载完成的通知点回来时，带着待安装的文件路径 */
+    private fun refreshUpdateButton() {
+        if (btnCheckUpdate.isEnabled) {
+            btnCheckUpdate.text = if (ApkInstaller.pending(this) != null) "安装更新" else "检查更新"
+        }
+    }
+
     private fun handleInstallIntent(intent: Intent?) {
-        val path = intent?.getStringExtra(UpdateDownloadService.EXTRA_INSTALL_PATH) ?: return
-        intent.removeExtra(UpdateDownloadService.EXTRA_INSTALL_PATH)
-        if (path.isBlank()) return
-        installApk(File(path))
+        if (intent?.action != UpdateDownloadService.ACTION_INSTALL_UPDATE) return
+        intent.action = null
+        val file = ApkInstaller.pending(this)
+        if (file != null) installApk(file) else {
+            UpdateDownloadService.clearStaleUpdate(this)
+            toast("安装包不存在，请重新检查更新")
+        }
     }
 
     private fun installApk(file: File) {
@@ -267,7 +282,7 @@ class MainActivity : AppCompatActivity() {
                 .setMessage("系统还没有允许 AdsBanner 安装应用。开启后回到应用即可继续安装。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("去设置") { _, _ ->
-                    runCatching { startActivity(ApkInstaller.permissionIntent(this)) }
+                    runCatching { installPermissionLauncher.launch(ApkInstaller.permissionIntent(this)) }
                         .onFailure { toast("无法打开设置页") }
                 }
                 .show()
