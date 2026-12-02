@@ -145,7 +145,7 @@ internal object ReleaseNotesDialog {
         content.findViewById<TextView>(R.id.tvReleasePublished).text =
             "发布时间：${ReleaseTime.format(release.publishedAt)}"
         val body = content.findViewById<TextView>(R.id.tvReleaseNotesBody)
-        ReleaseUpdates.renderMarkdown(activity, body, release.notes)
+        ReleaseUpdates.renderMarkdown(activity, body, release.notes, forReleaseHistory = true)
         return OriginDialog.Builder(activity, source)
             .setTitle("${release.version} 更新日志")
             .setView(content)

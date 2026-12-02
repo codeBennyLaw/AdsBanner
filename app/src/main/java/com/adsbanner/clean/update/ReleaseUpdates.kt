@@ -24,6 +24,7 @@ import org.json.JSONArray
 import java.io.File
 import java.net.URI
 import java.time.Instant
+import kotlin.math.roundToInt
 
 /**
  * 提供应用内更新、历史日志及更新说明渲染。
@@ -81,18 +82,18 @@ object ReleaseUpdates {
         catalog.check(currentVersion, UpdateNetwork.preferredSource(context, http))
 
     /** Shared complete Markdown for update prompts and history; retain the view's themed context only. */
-    fun renderMarkdown(context: Context, target: TextView, markdown: String) {
+    fun renderMarkdown(context: Context, target: TextView, markdown: String, forReleaseHistory: Boolean = false) {
         val accent = context.getColor(R.color.brand)
         val line = context.getColor(R.color.divider)
+        val metrics = context.resources.displayMetrics
         val instance = Markwon.builder(context)
             .usePlugin(StrikethroughPlugin.create())
             .usePlugin(TablePlugin.create(TableTheme.buildWithDefaults(context)
                 .tableBorderColor(line).tableHeaderRowBackgroundColor(line)
-                .tableCellPadding((context.resources.displayMetrics.density * 6).toInt()).build()))
+                .tableCellPadding((metrics.density * 6).toInt()).build()))
             .usePlugin(TaskListPlugin.create(context))
             .usePlugin(LinkifyPlugin.create())
             .usePlugin(ImagesPlugin.create { plugin ->
-                val metrics = context.resources.displayMetrics
                 plugin.defaultMediaDecoder(DefaultDownScalingMediaDecoder.create(context.resources,
                     metrics.widthPixels, metrics.heightPixels))
             })
@@ -101,6 +102,14 @@ object ReleaseUpdates {
                     builder.linkColor(accent).blockQuoteColor(accent)
                         .codeBackgroundColor(line).codeBlockBackgroundColor(line)
                         .headingTextSizeMultipliers(floatArrayOf(1.5f, 1.3f, 1.15f, 1.1f, 1f, 1f))
+                    if (forReleaseHistory) {
+                        builder.headingTextSizeMultipliers(floatArrayOf(1.35f, 1.25f, 1.125f, 1.0625f, 1f, 1f))
+                            .headingBreakColor(line)
+                            .headingBreakHeight(metrics.density.roundToInt())
+                            .blockMargin((metrics.density * 20).roundToInt())
+                            .bulletWidth((metrics.density * 5).roundToInt())
+                            .listItemColor(accent)
+                    }
                 }
 
                 override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
