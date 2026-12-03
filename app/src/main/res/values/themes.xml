@@ -90,13 +90,6 @@
         <item name="android:accessibilityHeading">true</item>
     </style>
 
-    <style name="Setting.Divider" parent="">
-        <item name="android:layout_height">1dp</item>
-        <item name="android:layout_marginHorizontal">16dp</item>
-        <item name="android:background">@color/divider</item>
-        <item name="android:importantForAccessibility">no</item>
-    </style>
-
     <style name="Page.Toolbar" parent="">
         <item name="android:orientation">horizontal</item>
         <item name="android:gravity">center_vertical</item>
@@ -121,6 +114,11 @@
     <style name="Button.AdsBanner.Tonal" parent="Widget.Material3.Button.TonalButton">
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.AdsBanner.Control</item>
         <item name="android:minHeight">48dp</item>
+    </style>
+    <style name="Button.AdsBanner.Surface" parent="Button.AdsBanner.Tonal">
+        <item name="backgroundTint">@color/surface</item>
+        <item name="android:textColor">@color/brand</item>
+        <item name="iconTint">@color/brand</item>
     </style>
     <style name="Button.AdsBanner.Outlined" parent="Widget.Material3.Button.OutlinedButton">
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.AdsBanner.Control</item>

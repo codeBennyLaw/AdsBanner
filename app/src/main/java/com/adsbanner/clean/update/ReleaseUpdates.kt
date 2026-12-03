@@ -104,8 +104,7 @@ object ReleaseUpdates {
                         .headingTextSizeMultipliers(floatArrayOf(1.5f, 1.3f, 1.15f, 1.1f, 1f, 1f))
                     if (forReleaseHistory) {
                         builder.headingTextSizeMultipliers(floatArrayOf(1.35f, 1.25f, 1.125f, 1.0625f, 1f, 1f))
-                            .headingBreakColor(line)
-                            .headingBreakHeight(metrics.density.roundToInt())
+                            .headingBreakHeight(0)
                             .blockMargin((metrics.density * 20).roundToInt())
                             .bulletWidth((metrics.density * 5).roundToInt())
                             .listItemColor(accent)
