@@ -90,13 +90,6 @@
         <item name="android:accessibilityHeading">true</item>
     </style>
 
-    <style name="Setting.Divider" parent="">
-        <item name="android:layout_height">1dp</item>
-        <item name="android:layout_marginHorizontal">16dp</item>
-        <item name="android:background">@color/divider</item>
-        <item name="android:importantForAccessibility">no</item>
-    </style>
-
     <style name="Page.Toolbar" parent="">
         <item name="android:orientation">horizontal</item>
         <item name="android:gravity">center_vertical</item>

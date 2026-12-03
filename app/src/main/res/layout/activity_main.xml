@@ -241,9 +241,6 @@
                                 android:layout_marginStart="12dp"
                                 android:contentDescription="开屏广告跳过" />
                         </LinearLayout>
-                        <View
-                            style="@style/Setting.Divider"
-                            android:layout_width="match_parent" />
                         <LinearLayout
                             style="@style/Setting.Row"
                             android:layout_width="match_parent"
@@ -272,10 +269,6 @@
                                 android:layout_marginStart="12dp"
                                 android:contentDescription="误触跳转拦截" />
                         </LinearLayout>
-                        <View
-                            style="@style/Setting.Divider"
-                            android:layout_width="match_parent"
-                            android:visibility="gone" />
                         <LinearLayout
                             style="@style/Setting.Row"
                             android:layout_width="match_parent"
@@ -450,9 +443,6 @@
                                 android:layout_marginStart="12dp"
                                 android:contentDescription="常驻通知" />
                         </LinearLayout>
-                        <View
-                            style="@style/Setting.Divider"
-                            android:layout_width="match_parent" />
                         <LinearLayout
                             style="@style/Setting.Row"
                             android:layout_width="match_parent"
@@ -532,9 +522,6 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no" />
                         </LinearLayout>
-                        <View
-                            style="@style/Setting.Divider"
-                            android:layout_width="match_parent" />
                         <LinearLayout
                             android:id="@+id/rowRom"
                             style="@style/Setting.Row"
@@ -572,17 +559,11 @@
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
         </com.adsbanner.clean.ui.PageColumns>
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="24dp"
-            android:background="@color/divider"
-            android:importantForAccessibility="no" />
         <LinearLayout
             android:id="@+id/versionLinks"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="24dp"
             android:gravity="center"
             android:orientation="horizontal">
             <TextView
