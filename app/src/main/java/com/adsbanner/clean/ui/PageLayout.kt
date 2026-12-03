@@ -41,7 +41,9 @@ internal class PageLayout(context: Context, attrs: AttributeSet) : LinearLayout(
 /** The two sections keep their reading order when stacked in a narrow window. */
 internal class PageColumns(context: Context, attrs: AttributeSet) : LinearLayout(context, attrs) {
     private val minWidth: Int
-    private val gap = resources.getDimensionPixelSize(R.dimen.page_column_gap)
+    private val columnGap: Int
+    private val stackedGap: Int
+    private var horizontal: Boolean? = null
 
     init {
         val attributes = context.obtainStyledAttributes(attrs, R.styleable.PageColumns)
@@ -49,6 +51,11 @@ internal class PageColumns(context: Context, attrs: AttributeSet) : LinearLayout
             R.styleable.PageColumns_columnsMinWidth,
             resources.getDimensionPixelSize(R.dimen.page_columns_min_width)
         )
+        columnGap = attributes.getDimensionPixelSize(
+            R.styleable.PageColumns_columnsGap,
+            resources.getDimensionPixelSize(R.dimen.page_column_gap)
+        )
+        stackedGap = attributes.getDimensionPixelSize(R.styleable.PageColumns_stackedGap, -1)
         attributes.recycle()
         orientation = VERTICAL
         isBaselineAligned = false
@@ -56,16 +63,19 @@ internal class PageColumns(context: Context, attrs: AttributeSet) : LinearLayout
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+        // Give text room to grow before fitting two columns in the same width.
+        val requiredWidth = minWidth * resources.configuration.fontScale.coerceAtLeast(1f)
         val sideBySide = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
-            available >= minWidth
-        val nextOrientation = if (sideBySide) HORIZONTAL else VERTICAL
-        if (orientation != nextOrientation) {
-            orientation = nextOrientation
+            available >= requiredWidth
+        if (horizontal != sideBySide) {
+            horizontal = sideBySide
+            orientation = if (sideBySide) HORIZONTAL else VERTICAL
             for (index in 0 until childCount) {
                 val params = getChildAt(index).layoutParams as LayoutParams
                 params.width = if (sideBySide) 0 else LayoutParams.MATCH_PARENT
                 params.weight = if (sideBySide) 1f else 0f
-                params.marginStart = if (sideBySide && index > 0) gap else 0
+                params.marginStart = if (sideBySide && index > 0) columnGap else 0
+                if (stackedGap >= 0 && index > 0) params.topMargin = if (sideBySide) 0 else stackedGap
                 params.resolveLayoutDirection(layoutDirection)
             }
         }

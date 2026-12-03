@@ -115,6 +115,11 @@
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.AdsBanner.Control</item>
         <item name="android:minHeight">48dp</item>
     </style>
+    <style name="Button.AdsBanner.Surface" parent="Button.AdsBanner.Tonal">
+        <item name="backgroundTint">@color/surface</item>
+        <item name="android:textColor">@color/brand</item>
+        <item name="iconTint">@color/brand</item>
+    </style>
     <style name="Button.AdsBanner.Outlined" parent="Widget.Material3.Button.OutlinedButton">
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.AdsBanner.Control</item>
         <item name="android:minHeight">48dp</item>

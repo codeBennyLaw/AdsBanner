@@ -1,5 +1,7 @@
 <resources>
     <declare-styleable name="PageColumns">
         <attr name="columnsMinWidth" format="dimension" />
+        <attr name="columnsGap" format="dimension" />
+        <attr name="stackedGap" format="dimension" />
     </declare-styleable>
 </resources>

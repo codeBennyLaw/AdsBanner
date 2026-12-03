@@ -560,79 +560,69 @@
             </LinearLayout>
         </com.adsbanner.clean.ui.PageColumns>
         <LinearLayout
-            android:id="@+id/versionLinks"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:gravity="center"
-            android:orientation="horizontal">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp">
             <TextView
                 android:id="@+id/tvVersion"
+                style="@style/Text.RowSub"
                 android:layout_width="0dp"
-                android:layout_weight="1"
                 android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:gravity="center"
-                android:textSize="13sp"
-                android:textColor="@color/text_tertiary" />
-            <TextView
-                android:id="@+id/btnCheckUpdate"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:gravity="center"
-                android:paddingHorizontal="4dp"
-                android:paddingVertical="6dp"
-                android:background="@drawable/bg_round_feedback"
-                android:clickable="true"
-                android:focusable="true"
-                android:text="检查更新"
-                android:textSize="13sp"
-                android:textColor="@color/brand" />
-            <TextView
-                android:id="@+id/btnReleaseNotes"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:gravity="center"
-                android:paddingHorizontal="4dp"
-                android:paddingVertical="6dp"
-                android:background="@drawable/bg_round_feedback"
-                android:clickable="true"
-                android:focusable="true"
-                android:text="更新日志"
-                android:textSize="13sp"
-                android:textColor="@color/brand" />
-        </LinearLayout>
-        <LinearLayout
-            android:id="@+id/linkRepo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:paddingVertical="8dp"
-            android:layout_gravity="center_horizontal"
-            android:paddingHorizontal="12dp"
-            android:background="@drawable/bg_round_feedback"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="horizontal">
-            <ImageView
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:src="@drawable/ic_github_mark"
-                android:contentDescription="@null"
-                android:importantForAccessibility="no"
-                app:tint="@color/text_tertiary" />
-            <TextView
+                android:layout_weight="1" />
+            <LinearLayout
+                android:id="@+id/linkRepo"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="GitHub 仓库"
-                android:textSize="13sp"
-                android:textColor="@color/text_tertiary" />
+                android:minHeight="48dp"
+                android:paddingVertical="8dp"
+                android:paddingHorizontal="12dp"
+                android:background="@drawable/bg_round_feedback"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal">
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_github_mark"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no"
+                    app:tint="@color/text_tertiary" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="GitHub 仓库"
+                    android:textSize="13sp"
+                    android:textColor="@color/text_tertiary" />
+            </LinearLayout>
         </LinearLayout>
+        <com.adsbanner.clean.ui.PageColumns
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            app:columnsMinWidth="200dp"
+            app:columnsGap="8dp"
+            app:stackedGap="8dp">
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCheckUpdate"
+                style="@style/Button.AdsBanner.Tonal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="检查更新" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnReleaseNotes"
+                style="@style/Button.AdsBanner.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="更新日志" />
+        </com.adsbanner.clean.ui.PageColumns>
     </com.adsbanner.clean.ui.PageLayout>
 </ScrollView>
