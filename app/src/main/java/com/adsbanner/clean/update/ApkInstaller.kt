@@ -28,6 +28,7 @@ object ApkInstaller {
     }
 
     internal fun pending(context: Context): File? {
+        if (BuildConfig.DEBUG) return null
         val preferences = pendingPreferences(context)
         val file = pendingFile(context, preferences)
         return file?.takeIf { it.isFile && it.length() > 0 && preferences.getLong(PENDING_CODE, 0) > BuildConfig.VERSION_CODE }
@@ -63,7 +64,7 @@ object ApkInstaller {
      * 返回 false 表示没能启动，通常是没有安装权限或被系统拦下。
      */
     fun launch(context: Context, file: File): Boolean = runCatching {
-        if (!file.exists() || file.length() <= 0L) return false
+        if (BuildConfig.DEBUG || !file.exists() || file.length() <= 0L) return false
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.widget.TextView
 import android.widget.Toast
+import com.adsbanner.clean.BuildConfig
 import com.adsbanner.clean.R
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
@@ -78,8 +79,10 @@ object ReleaseUpdates {
     }
 
     /** 阻塞请求，必须放在工作线程调用 */
-    internal fun check(context: Context, currentVersion: String): ReleaseCatalog.Result =
-        catalog.check(currentVersion, UpdateNetwork.preferredSource(context, http))
+    internal fun check(context: Context, currentVersion: String): ReleaseCatalog.Result {
+        if (BuildConfig.DEBUG) return ReleaseCatalog.Result.Failed("调试版不支持应用内更新")
+        return catalog.check(currentVersion, UpdateNetwork.preferredSource(context, http))
+    }
 
     /** Shared complete Markdown for update prompts and history; retain the view's themed context only. */
     fun renderMarkdown(context: Context, target: TextView, markdown: String, forReleaseHistory: Boolean = false) {

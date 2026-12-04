@@ -19,6 +19,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.adsbanner.clean.BuildConfig
 import com.adsbanner.clean.R
 import com.adsbanner.clean.ui.MainActivity
 import com.adsbanner.clean.update.ApkInstaller
@@ -59,6 +60,7 @@ class UpdateDownloadService : Service() {
         }
 
         internal fun start(context: Context, update: ReleaseCatalog.Result.New) {
+            if (BuildConfig.DEBUG) return
             val appContext = context.applicationContext
             val intent = Intent(appContext, UpdateDownloadService::class.java).apply {
                 putExtra(EXTRA_URL, update.asset.browserUrl)
@@ -88,6 +90,10 @@ class UpdateDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (BuildConfig.DEBUG) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         // A second tap must not start another writer or replace the active task's version.
         if (handle != null) return START_NOT_STICKY
         val url = intent?.getStringExtra(EXTRA_URL)

@@ -1,6 +1,7 @@
 package com.adsbanner.clean.update
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -48,6 +49,9 @@ object UpdateDownloader {
         val info = manager.getPackageArchiveInfo(apk.absolutePath, flags)
         check(info != null && info.packageName == context.packageName && info.versionName == version &&
             PackageInfoCompat.getLongVersionCode(info) > BuildConfig.VERSION_CODE) { "安装包版本或包名不符" }
+        check(BuildConfig.DEBUG.not() && info.applicationInfo?.let {
+            it.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
+        } == true) { "只允许安装正式版更新包" }
         val installed = manager.getPackageInfo(context.packageName, flags)
         val installedSigners = currentSigners(installed)
         check(installedSigners.isNotEmpty() && installedSigners == currentSigners(info)) { "安装包签名不符" }

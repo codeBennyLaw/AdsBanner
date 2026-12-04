@@ -17,6 +17,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.adsbanner.clean.BuildConfig
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -153,6 +154,10 @@ class MainActivity : AppCompatActivity() {
 
         btnCheckUpdate = findViewById(R.id.btnCheckUpdate)
         btnCheckUpdate.setOnClickListener { checkForUpdates() }
+        if (BuildConfig.DEBUG) {
+            btnCheckUpdate.isEnabled = false
+            btnCheckUpdate.text = "调试版不支持应用内更新"
+        }
         findViewById<View>(R.id.btnReleaseNotes).setOnClickListener {
             if (releaseNotesDialog?.isShowing != true) releaseNotesDialog = ReleaseNotesDialog.show(this)
         }
@@ -167,6 +172,7 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ 检查更新
 
     private fun checkForUpdates() {
+        if (BuildConfig.DEBUG) return
         if (UpdateDownloadService.isDownloading) { toast("正在下载更新，进度见通知栏"); return }
         ApkInstaller.pending(this)?.let { installApk(it); return }
         if (!btnCheckUpdate.isEnabled) return
@@ -235,6 +241,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleInstallIntent(intent: Intent?) {
         if (intent?.action != UpdateDownloadService.ACTION_INSTALL_UPDATE) return
         intent.action = null
+        if (BuildConfig.DEBUG) return
         val file = ApkInstaller.pending(this)
         if (file != null) installApk(file) else {
             UpdateDownloadService.clearStaleUpdate(this)
