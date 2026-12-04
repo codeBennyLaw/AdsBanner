@@ -427,12 +427,7 @@ class MainActivity : AppCompatActivity() {
                 tvNotifyHint.text = "已关闭，拦截时不再提示"
                 tvNotifyHint.setTextColor(ContextCompat.getColor(this, R.color.text_tertiary))
             }
-            Build.VERSION.SDK_INT < 36 -> {
-                tvNotifyHint.text =
-                    "当前系统使用普通拦截通知"
-                tvNotifyHint.setTextColor(ContextCompat.getColor(this, R.color.text_tertiary))
-            }
-            !InterceptNotifier.supportsLiveUpdates() -> {
+            !InterceptNotifier.supportsLiveUpdates() || InterceptNotifier.usesStandardNotifications() -> {
                 tvNotifyHint.text = "当前系统使用普通拦截通知"
                 tvNotifyHint.setTextColor(ContextCompat.getColor(this, R.color.text_tertiary))
             }

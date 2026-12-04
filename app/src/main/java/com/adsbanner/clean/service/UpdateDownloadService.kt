@@ -228,7 +228,8 @@ class UpdateDownloadService : Service() {
 
     private fun buildLiveUpdate(builder: Notification.Builder, progress: Int, shortText: String): Notification {
         val liveUpdate = InterceptNotifier.LiveUpdate
-        if (!liveUpdate.isSupported()) return builder.build()
+        val manager = getSystemService(NotificationManager::class.java) ?: return builder.build()
+        if (!liveUpdate.canPost(manager)) return builder.build()
         liveUpdate.applyStyle(builder, progress, shortText)
         return liveUpdate.build(builder)
     }
