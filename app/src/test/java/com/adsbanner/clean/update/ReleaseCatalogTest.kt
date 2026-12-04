@@ -70,6 +70,33 @@ class ReleaseCatalogTest {
         assertTrue(ReleaseCatalog(http).check("3.1.8", ReleaseSource.GITEE) is ReleaseCatalog.Result.Failed)
     }
 
+    @Test fun aLaggingMirrorAndAnUnavailablePeerCannotConfirmTheLatestVersion() {
+        val http = ReleaseHttp({ url ->
+            if (url.host == "gitee.com")
+                FakeReleaseConnection(url, payload = { release("v3.1.8", ReleaseSource.GITEE).byteInputStream() })
+            else throw SocketTimeoutException()
+        })
+        assertTrue(ReleaseCatalog(http).check("3.1.9", ReleaseSource.GITEE) is ReleaseCatalog.Result.Failed)
+    }
+
+    @Test fun twoOlderReleasesDoNotOfferADowngrade() {
+        val http = ReleaseHttp({ url ->
+            FakeReleaseConnection(url, payload = { release("v3.1.8", ReleaseSource.GITEE).byteInputStream() })
+        })
+        assertSame(ReleaseCatalog.Result.Current, ReleaseCatalog(http).check("3.1.9", ReleaseSource.GITEE))
+    }
+
+    @Test fun reportsTheMissingApkWhenOnlyTheAlternateSourceAdvertisesAnUpdate() {
+        val http = ReleaseHttp({ url ->
+            if (url.host == "gitee.com") throw SocketTimeoutException()
+            FakeReleaseConnection(url, payload = {
+                release("v3.1.9", ReleaseSource.GITHUB, withAsset = false).byteInputStream()
+            })
+        })
+        assertEquals(ReleaseCatalog.Result.Failed("该版本没有提供安装包"),
+            ReleaseCatalog(http).check("3.1.8", ReleaseSource.GITEE))
+    }
+
     @Test fun aDownloadFallbackRequestsOnlyTheSelectedTag() {
         val requests = mutableListOf<String>()
         val http = ReleaseHttp({ url ->

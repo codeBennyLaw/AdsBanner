@@ -100,6 +100,31 @@ class ReleaseAssetDownloaderTest {
         }
         assertEquals("previous", original.readText())
     }
+
+    @Test fun aValidatedDownloadReplacesAnExistingFile() {
+        folder.newFile("app.apk").writeText("previous")
+        val http = ReleaseHttp({ FakeReleaseConnection(it, payload = { data.inputStream() }) })
+        val result = ReleaseAssetDownloader(http, {}).download(
+            asset(), folder.root, "app.apk", ReleaseHttp.Cancellation(), {}
+        ) { assertArrayEquals(data, it.readBytes()) }
+        assertArrayEquals(data, result.readBytes())
+        assertEquals(listOf("app.apk"), folder.root.list()!!.toList())
+    }
+
+    @Test fun anUnwritableDestinationDoesNotDownloadAgainFromTheFallback() {
+        val destination = folder.newFolder("app.apk")
+        destination.resolve("keep.txt").writeText("previous")
+        val http = ReleaseHttp({ FakeReleaseConnection(it, payload = { data.inputStream() }) })
+        val failure = assertThrows(IOException::class.java) {
+            ReleaseAssetDownloader(http, {}).downloadWithFallback(
+                asset(), { error("storage failures should not switch providers") }, folder.root, "app.apk",
+                ReleaseHttp.Cancellation(), {}
+            ) {}
+        }
+        assertEquals("保存安装包失败", failure.message)
+        assertEquals("previous", destination.resolve("keep.txt").readText())
+        assertEquals(listOf("app.apk"), folder.root.list()!!.toList())
+    }
     @Test fun cancellationCleansThePartialFileAndDoesNotReportSuccess() {
         val cancellation = ReleaseHttp.Cancellation()
         val http = ReleaseHttp({ FakeReleaseConnection(it, payload = { data.inputStream() }) })
@@ -120,13 +145,29 @@ class ReleaseAssetDownloaderTest {
         val result = ReleaseAssetDownloader(http, {}).downloadWithFallback(gitee(), { asset() }, folder.root, "app.apk",
             ReleaseHttp.Cancellation(), { progress += it }) { assertArrayEquals(data, it.readBytes()) }
 
-        assertEquals(listOf("gitee.com", "api.github.com"), connections.map { it.url.host })
+        assertEquals(listOf("gitee.com", "gitee.com", "api.github.com"), connections.map { it.url.host })
         assertNull(connections.last().getRequestProperty("Range"))
         assertTrue(connections.all { it.disconnected })
         assertTrue(0 in progress)
         assertEquals(100, progress.last())
         assertArrayEquals(data, result.readBytes())
         assertEquals(listOf("app.apk"), folder.root.list()!!.toList())
+    }
+
+    @Test fun aTemporaryGiteeFailureRetriesWithoutRangingOrConsultingTheFallback() {
+        val requests = mutableListOf<FakeReleaseConnection>()
+        val http = ReleaseHttp({ url ->
+            (if (requests.isEmpty()) FakeReleaseConnection(url, payload = ::partial, length = data.size.toLong())
+            else FakeReleaseConnection(url, payload = { data.inputStream() }, length = data.size.toLong()))
+                .also { requests += it }
+        })
+        val result = ReleaseAssetDownloader(http, {}).downloadWithFallback(
+            gitee(), { error("fallback must not be consulted") }, folder.root, "app.apk",
+            ReleaseHttp.Cancellation(), {}
+        ) { assertArrayEquals(data, it.readBytes()) }
+        assertArrayEquals(data, result.readBytes())
+        assertEquals(listOf("gitee.com", "gitee.com"), requests.map { it.url.host })
+        assertTrue(requests.all { it.getRequestProperty("Range") == null && it.disconnected })
     }
 
     @Test fun githubDownloadFailureAllowsGiteeWithoutMetadataButStillValidatesTheApk() {
