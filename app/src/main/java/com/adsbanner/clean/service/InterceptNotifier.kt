@@ -140,9 +140,10 @@ object InterceptNotifier {
             val elapsed = now - session.startedAt
             when {
                 elapsed >= DURATION_MS -> cancelOne(context, session.id)
-                // The system can still be delivering a brand-new notification.
-                elapsed >= TICK_MS && visible != null && session.id !in visible ->
-                    synchronized(active) { active.remove(session.id) }
+                visible != null && session.id !in visible -> {
+                    // Let a new post become visible, without reposting it during the grace period.
+                    if (elapsed >= TICK_MS) synchronized(active) { active.remove(session.id) }
+                }
                 interactive ->
                     push(context, session, (elapsed * 100 / DURATION_MS).toInt().coerceIn(0, 100), DURATION_MS - elapsed)
             }
