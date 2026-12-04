@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -54,6 +55,7 @@ class UpdateDownloadService : Service() {
             private set
 
         internal const val ACTION_INSTALL_UPDATE = "com.adsbanner.clean.action.INSTALL_UPDATE"
+        internal const val INSTALL_UPDATE_SCHEME = "adsbanner-update"
 
         internal fun clearStaleUpdate(context: Context) {
             if (isDownloading) return
@@ -68,6 +70,7 @@ class UpdateDownloadService : Service() {
         internal fun start(context: Context, update: ReleaseCatalog.Result.New): Boolean {
             if (BuildConfig.DEBUG || isDownloading || ApkInstaller.pending(context) != null) return false
             val appContext = context.applicationContext
+            clearStaleUpdate(appContext)
             val intent = Intent(appContext, UpdateDownloadService::class.java).apply {
                 putExtra(EXTRA_URL, update.asset.browserUrl)
                 putExtra(EXTRA_TAG, update.tag)
@@ -78,7 +81,7 @@ class UpdateDownloadService : Service() {
             }
             isDownloading = true
             return runCatching {
-                ContextCompat.startForegroundService(appContext, intent)
+                checkNotNull(ContextCompat.startForegroundService(appContext, intent))
             }.onFailure {
                 isDownloading = false
                 Log.w(TAG, "启动下载服务失败: ${it.message}")
@@ -164,10 +167,16 @@ class UpdateDownloadService : Service() {
 
     private fun onDownloaded(file: File, versionCode: Long) {
         if (finishing) return
-        ApkInstaller.remember(this, file, versionCode)
+        val token = runCatching { ApkInstaller.remember(this, file, versionCode) }.getOrElse {
+            onFailed("无法保存待安装更新，请重新下载")
+            return
+        }
         finishProgress()
-        postNotification(READY_ID, buildReadyNotification())
-        stopSelf()
+        try {
+            postNotification(READY_ID, buildReadyNotification(token))
+        } finally {
+            stopSelf()
+        }
     }
 
     private fun onFailed(reason: String) {
@@ -192,8 +201,8 @@ class UpdateDownloadService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
-    private fun buildReadyNotification(): Notification {
-        val pending = updateIntent(ACTION_INSTALL_UPDATE)
+    private fun buildReadyNotification(token: String): Notification {
+        val pending = updateIntent(READY_ID, ACTION_INSTALL_UPDATE, Uri.fromParts(INSTALL_UPDATE_SCHEME, token, null))
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notify)
             .setCategory(Notification.CATEGORY_STATUS)
@@ -234,7 +243,7 @@ class UpdateDownloadService : Service() {
             .setContentTitle(title)
             .setContentText("$percent%")
             .setProgress(100, percent, false)
-            .setContentIntent(updateIntent(null))
+            .setContentIntent(updateIntent(PROGRESS_ID))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         }
@@ -256,9 +265,9 @@ class UpdateDownloadService : Service() {
         return liveUpdate.build(builder)
     }
 
-    private fun updateIntent(action: String?): PendingIntent = PendingIntent.getActivity(
-        this, PROGRESS_ID,
-        Intent(this, MainActivity::class.java).setAction(action)
+    private fun updateIntent(id: Int, action: String? = null, data: Uri? = null): PendingIntent = PendingIntent.getActivity(
+        this, id,
+        Intent(this, MainActivity::class.java).setAction(action).setData(data)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )

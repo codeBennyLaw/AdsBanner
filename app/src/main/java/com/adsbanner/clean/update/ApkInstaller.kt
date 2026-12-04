@@ -13,11 +13,14 @@ import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import com.adsbanner.clean.BuildConfig
 import java.io.File
+import java.util.UUID
 
 /** 把下载好的 APK 交给系统安装器，并处理「安装未知应用」授权。 */
 object ApkInstaller {
     private const val PENDING_FILE = "file"
     private const val PENDING_CODE = "version_code"
+    private const val PENDING_TOKEN = "install_token"
+    private val updateFileName = Regex("AdsBanner-[0-9]+(?:\\.[0-9]+){0,3}\\.apk")
 
     internal enum class LaunchResult { STARTED, INVALID_PACKAGE, UNAVAILABLE }
 
@@ -26,11 +29,14 @@ object ApkInstaller {
     internal fun pendingPreferences(context: Context): SharedPreferences =
         context.getSharedPreferences("adsbanner_pending_update", Context.MODE_PRIVATE)
 
-    internal fun remember(context: Context, file: File, versionCode: Long) {
+    internal fun remember(context: Context, file: File, versionCode: Long): String {
         val preferences = pendingPreferences(context)
         val previous = pendingFile(context, preferences)
-        preferences.edit().putString(PENDING_FILE, file.name).putLong(PENDING_CODE, versionCode).apply()
+        val token = UUID.randomUUID().toString()
+        preferences.edit().putString(PENDING_FILE, file.name).putLong(PENDING_CODE, versionCode)
+            .putString(PENDING_TOKEN, token).apply()
         if (previous != file) previous?.delete()
+        return token
     }
 
     internal fun pending(context: Context): File? {
@@ -42,9 +48,27 @@ object ApkInstaller {
 
     internal fun clearStale(context: Context) {
         val preferences = pendingPreferences(context)
-        if (!preferences.contains(PENDING_FILE) || pending(context) != null) return
-        clearPending(context, preferences)
+        val retained = pending(context)
+        if (retained == null && preferences.contains(PENDING_FILE)) clearPending(context, preferences)
+        // A killed downloader cannot run its finally block or record the completed file.
+        updateDirectory(context).listFiles()?.forEach { file ->
+            if (file != retained && file.isFile && isDownloadFile(file.name)) file.delete()
+        }
     }
+
+    internal fun isDownloadFile(name: String): Boolean =
+        updateFileName.matches(name) || (name.startsWith("release-") && name.endsWith(".part.apk"))
+
+    internal fun tokenForPending(context: Context, file: File): String? {
+        if (pending(context) != file) return null
+        val preferences = pendingPreferences(context)
+        return preferences.getString(PENDING_TOKEN, null) ?: UUID.randomUUID().toString().also {
+            preferences.edit().putString(PENDING_TOKEN, it).apply()
+        }
+    }
+
+    internal fun pendingForToken(context: Context, token: String?): File? =
+        if (token != null && token == pendingPreferences(context).getString(PENDING_TOKEN, null)) pending(context) else null
 
     private fun clearPending(context: Context, preferences: SharedPreferences) {
         pendingFile(context, preferences)?.delete()
