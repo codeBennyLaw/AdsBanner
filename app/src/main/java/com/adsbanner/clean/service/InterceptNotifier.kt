@@ -124,18 +124,27 @@ object InterceptNotifier {
 
     private fun refreshSessions(context: Context) {
         if (synchronized(active) { active.isEmpty() }) return
-        if (!Prefs.interceptNotify || !hasPostPermission(context) ||
-            context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() != true) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (!Prefs.interceptNotify || !hasPostPermission(context) || manager?.areNotificationsEnabled() != true ||
+            manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) {
             cancel(context)
             return
         }
         val now = SystemClock.elapsedRealtime()
+        val visible = runCatching {
+            manager.activeNotifications.mapTo(HashSet()) { it.id }
+        }.getOrNull()
+        val interactive = context.getSystemService(PowerManager::class.java).isInteractive
         val sessions = synchronized(active) { active.values.toList() }
         sessions.forEach { session ->
             val elapsed = now - session.startedAt
-            if (elapsed >= DURATION_MS) cancelOne(context, session.id)
-            else if (context.getSystemService(PowerManager::class.java).isInteractive) {
-                push(context, session, (elapsed * 100 / DURATION_MS).toInt().coerceIn(0, 100), DURATION_MS - elapsed)
+            when {
+                elapsed >= DURATION_MS -> cancelOne(context, session.id)
+                // The system can still be delivering a brand-new notification.
+                elapsed >= TICK_MS && visible != null && session.id !in visible ->
+                    synchronized(active) { active.remove(session.id) }
+                interactive ->
+                    push(context, session, (elapsed * 100 / DURATION_MS).toInt().coerceIn(0, 100), DURATION_MS - elapsed)
             }
         }
         schedule(context)
