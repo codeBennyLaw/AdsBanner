@@ -16,6 +16,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.MainThread
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -32,7 +33,7 @@ import java.io.File
 /**
  * 更新包下载服务。
  *
- * 下载期间显示前台服务进度，完成后把同一条通知切换成待安装。
+ * 下载期间显示前台服务进度，完成后由独立通知提供安装入口。
  */
 class UpdateDownloadService : Service() {
 
@@ -41,6 +42,7 @@ class UpdateDownloadService : Service() {
         private const val CHANNEL_ID = "adsbanner_update"
         private const val PROGRESS_ID = 3001
         private const val FAILURE_ID = 3002
+        private const val READY_ID = 3003
 
         private const val EXTRA_URL = "url"
         private const val EXTRA_TAG = "tag"
@@ -54,13 +56,17 @@ class UpdateDownloadService : Service() {
         internal const val ACTION_INSTALL_UPDATE = "com.adsbanner.clean.action.INSTALL_UPDATE"
 
         internal fun clearStaleUpdate(context: Context) {
-            if (ApkInstaller.clearStale(context)) {
-                NotificationManagerCompat.from(context).cancel(PROGRESS_ID)
-            }
+            if (isDownloading) return
+            ApkInstaller.clearStale(context)
+            val notifications = NotificationManagerCompat.from(context)
+            notifications.cancel(PROGRESS_ID)
+            if (ApkInstaller.pending(context) == null) notifications.cancel(READY_ID)
+            if (BuildConfig.DEBUG) notifications.cancel(FAILURE_ID)
         }
 
-        internal fun start(context: Context, update: ReleaseCatalog.Result.New) {
-            if (BuildConfig.DEBUG) return
+        @MainThread
+        internal fun start(context: Context, update: ReleaseCatalog.Result.New): Boolean {
+            if (BuildConfig.DEBUG || isDownloading || ApkInstaller.pending(context) != null) return false
             val appContext = context.applicationContext
             val intent = Intent(appContext, UpdateDownloadService::class.java).apply {
                 putExtra(EXTRA_URL, update.asset.browserUrl)
@@ -70,9 +76,13 @@ class UpdateDownloadService : Service() {
                 putExtra(EXTRA_SIZE, update.asset.size)
                 putExtra(EXTRA_DIGEST, update.asset.sha256)
             }
-            runCatching {
+            isDownloading = true
+            return runCatching {
                 ContextCompat.startForegroundService(appContext, intent)
-            }.onFailure { Log.w(TAG, "启动下载服务失败: ${it.message}") }
+            }.onFailure {
+                isDownloading = false
+                Log.w(TAG, "启动下载服务失败: ${it.message}")
+            }.isSuccess
         }
     }
 
@@ -81,6 +91,7 @@ class UpdateDownloadService : Service() {
     private var version = ""
     private var generation = 0
     private var lastNotificationAt = 0L
+    private var finishing = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -95,7 +106,7 @@ class UpdateDownloadService : Service() {
             return START_NOT_STICKY
         }
         // A second tap must not start another writer or replace the active task's version.
-        if (handle != null) return START_NOT_STICKY
+        if (handle != null || finishing) return START_NOT_STICKY
         val url = intent?.getStringExtra(EXTRA_URL)
         val tag = intent?.getStringExtra(EXTRA_TAG)
         val sourceName = intent?.getStringExtra(EXTRA_SOURCE)
@@ -116,12 +127,13 @@ class UpdateDownloadService : Service() {
 
         try { startForegroundWithProgress(0) } catch (error: Exception) {
             Log.w(TAG, "无法启动更新下载: ${error.javaClass.simpleName}")
-            stopSelf()
+            onFailed("无法启动下载，请重试")
             return START_NOT_STICKY
         }
         val ticket = ++generation
         isDownloading = true
         lastNotificationAt = 0L
+        NotificationManagerCompat.from(this).cancel(FAILURE_ID)
 
         handle = UpdateDownloader.download(
             context = this,
@@ -145,27 +157,22 @@ class UpdateDownloadService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        generation++
-        handle?.cancel()
         onFailed("下载耗时过长，请重新下载")
     }
 
     // ------------------------------------------------------------------ 下载结果
 
     private fun onDownloaded(file: File, versionCode: Long) {
-        isDownloading = false
-        handle = null
+        if (finishing) return
         ApkInstaller.remember(this, file, versionCode)
-        NotificationManagerCompat.from(this).cancel(FAILURE_ID)
-        val shown = postNotification(PROGRESS_ID, buildReadyNotification())
-        stopForeground(if (shown) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE)
+        finishProgress()
+        postNotification(READY_ID, buildReadyNotification())
         stopSelf()
     }
 
     private fun onFailed(reason: String) {
-        isDownloading = false
-        handle = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (finishing) return
+        finishProgress()
         postNotification(
             FAILURE_ID,
             NotificationCompat.Builder(this, CHANNEL_ID)
@@ -178,15 +185,23 @@ class UpdateDownloadService : Service() {
         stopSelf()
     }
 
+    private fun finishProgress() {
+        finishing = true
+        generation++
+        handle?.cancel()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
     private fun buildReadyNotification(): Notification {
         val pending = updateIntent(ACTION_INSTALL_UPDATE)
-        val builder = updateNotification()
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setCategory(Notification.CATEGORY_STATUS)
             .setContentTitle("AdsBanner $version 已下载")
             .setContentText("点击安装更新")
-            .setProgress(100, 100, false)
             .setContentIntent(pending)
-            .addAction(Notification.Action.Builder(null, "安装", pending).build())
-        return buildLiveUpdate(builder, 100, "待安装")
+            .addAction(0, "安装", pending)
+            .build()
     }
 
     // ------------------------------------------------------------------ 通知
@@ -201,8 +216,9 @@ class UpdateDownloadService : Service() {
     }
 
     private fun updateProgress(percent: Int) {
+        if (percent >= 100) return
         val now = SystemClock.elapsedRealtime()
-        if (percent < 100 && now - lastNotificationAt < 600L) return
+        if (now - lastNotificationAt < 600L) return
         lastNotificationAt = now
         postNotification(PROGRESS_ID, buildProgressNotification(percent))
     }

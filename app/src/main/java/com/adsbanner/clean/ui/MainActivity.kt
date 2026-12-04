@@ -227,9 +227,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun startDownload(info: ReleaseCatalog.Result.New) {
         if (UpdateDownloadService.isDownloading) { toast("正在下载更新，进度见通知栏"); return }
+        ApkInstaller.pending(this)?.let { installApk(it); return }
         // 交给前台服务，切出应用也能继续下载
-        UpdateDownloadService.start(this, info)
-        toast("已开始下载，进度见通知栏")
+        if (UpdateDownloadService.start(this, info)) toast("已开始下载")
+        else toast("无法启动下载，请重新检查更新")
     }
 
     private fun refreshUpdateButton() {
@@ -250,11 +251,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun installApk(file: File) {
-        if (!file.exists() || file.length() <= 0L) {
-            toast("安装包不存在，请重新下载")
-            return
-        }
-
         // Android 8 起安装未知来源应用需要单独授权
         if (!ApkInstaller.hasInstallPermission(this)) {
             OriginDialog.Builder(this, null)
@@ -269,7 +265,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (!ApkInstaller.launch(this, file)) toast("无法启动安装器")
+        when (ApkInstaller.launch(this, file)) {
+            ApkInstaller.LaunchResult.STARTED -> Unit
+            ApkInstaller.LaunchResult.INVALID_PACKAGE -> {
+                UpdateDownloadService.clearStaleUpdate(this)
+                toast("安装包无效，请重新检查更新")
+            }
+            ApkInstaller.LaunchResult.UNAVAILABLE -> toast("无法启动安装器")
+        }
     }
 
     private fun openRepository() {
