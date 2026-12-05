@@ -5,6 +5,9 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 
 internal data class ReleaseAsset(
@@ -28,12 +31,15 @@ internal data class ReleaseAsset(
 
 /** Keep a partial download within its source and verify it before replacing the saved APK. */
 internal class ReleaseAssetDownloader(private val http: ReleaseHttp, private val pause: (Long) -> Unit = Thread::sleep) {
+    private class StorageFailure(message: String, cause: IOException? = null) : IOException(message, cause)
+
     fun downloadWithFallback(asset: ReleaseAsset, fallback: () -> ReleaseAsset, directory: File, fileName: String,
         cancellation: ReleaseHttp.Cancellation, progress: (Int) -> Unit, validate: (File) -> Unit): File {
         try {
             return download(asset, directory, fileName, cancellation, progress, validate)
         } catch (primary: Exception) {
             cancellation.check()
+            if (primary is StorageFailure) throw primary
             try {
                 val alternate = fallback()
                 progress(0)
@@ -50,23 +56,31 @@ internal class ReleaseAssetDownloader(private val http: ReleaseHttp, private val
     fun download(asset: ReleaseAsset, directory: File, fileName: String, cancellation: ReleaseHttp.Cancellation,
         progress: (Int) -> Unit, validate: (File) -> Unit): File {
         require(fileName == File(fileName).name && fileName.endsWith(".apk")) { "安装包文件名无效" }
-        check(directory.isDirectory || directory.mkdirs()) { "无法创建下载目录" }
+        if (!directory.isDirectory && !directory.mkdirs()) throw StorageFailure("无法创建下载目录")
         val target = File(directory, fileName)
-        val part = File.createTempFile("release-", ".part.apk", directory)
+        val part = try {
+            File.createTempFile("release-", ".part.apk", directory)
+        } catch (error: IOException) {
+            throw StorageFailure("无法创建下载文件", error)
+        }
         var lastPercent = -1
         fun report(value: Int) {
             if (lastPercent != value) { lastPercent = value; progress(value) }
         }
         try {
             transfer(asset, part, cancellation) { received, total ->
-                if (total > 0) report((received * 100 / total).toInt().coerceAtMost(99))
+                if (received == 0L) report(0)
+                else if (total > 0) report((received * 100 / total).toInt().coerceAtMost(99))
             }
             cancellation.check()
             if (asset.sha256.isNotEmpty()) verifyDigest(part, asset.sha256, cancellation)
             validate(part)
             cancellation.check()
-            if (target.exists() && !target.delete()) throw IOException("无法替换旧安装包")
-            if (!part.renameTo(target)) throw IOException("保存安装包失败")
+            try {
+                Files.move(part.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            } catch (error: IOException) {
+                throw StorageFailure("保存安装包失败", error)
+            }
             report(100)
             return target
         } finally { part.delete() }
@@ -75,7 +89,17 @@ internal class ReleaseAssetDownloader(private val http: ReleaseHttp, private val
     private fun transfer(asset: ReleaseAsset, part: File, cancellation: ReleaseHttp.Cancellation,
         progress: (Long, Long) -> Unit) {
         if (asset.source == ReleaseSource.GITEE) {
-            receive(asset, asset.browserUrl, part, cancellation, progress)
+            try {
+                receive(asset, asset.browserUrl, part, cancellation, progress)
+            } catch (error: IOException) {
+                cancellation.check()
+                if (!ReleaseHttp.retryable(error)) throw error
+                // The mirror may omit the APK size, so retry with a fresh transfer.
+                RandomAccessFile(part, "rw").use { it.setLength(0L) }
+                progress(0, asset.size)
+                pause(250L)
+                receive(asset, asset.browserUrl, part, cancellation, progress)
+            }
             return
         }
         var attempt = 0

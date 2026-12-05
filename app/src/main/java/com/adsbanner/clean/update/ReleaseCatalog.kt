@@ -25,8 +25,9 @@ internal class ReleaseCatalog(private val http: ReleaseHttp) {
 
     fun check(currentVersion: String, preferred: ReleaseSource): Result {
         var sawCurrent = false
-        var sawNewer = false
+        var olderSources = 0
         var failure: Exception? = null
+        var unavailableUpdate: Exception? = null
         for (source in listOf(preferred, preferred.other)) {
             try {
                 val cached = latest[source]
@@ -34,17 +35,26 @@ internal class ReleaseCatalog(private val http: ReleaseHttp) {
                 val body = if (response.notModified) checkNotNull(cached).body else JSONObject(checkNotNull(response.body))
                 val tag = stableTag(body)
                 latest[source] = Cached(body, response.etag ?: cached?.etag.takeIf { response.notModified })
-                if (isNewer(tag, currentVersion)) {
-                    sawNewer = true
-                    return Result.New(tag, body.optString("body"), asset(source, tag, body))
+                val comparison = compareVersions(tag, currentVersion)
+                if (comparison > 0) {
+                    try {
+                        return Result.New(tag, body.optString("body"), asset(source, tag, body))
+                    } catch (error: Exception) {
+                        if (unavailableUpdate == null) unavailableUpdate = error
+                    }
+                } else if (comparison == 0) {
+                    sawCurrent = true
+                } else {
+                    // A mirror can lag even when it answers successfully.
+                    olderSources++
                 }
-                // A mirror can lag even when it answers successfully.
-                sawCurrent = true
             } catch (error: Exception) {
                 if (failure == null || (failure is ReleaseHttp.Failure && failure.status == 404)) failure = error
             }
         }
-        return if (sawCurrent && !sawNewer) Result.Current else Result.Failed(ReleaseHttp.reason(checkNotNull(failure)))
+        unavailableUpdate?.let { return Result.Failed(ReleaseHttp.reason(it)) }
+        return if (sawCurrent || olderSources == ReleaseSource.entries.size) Result.Current
+        else Result.Failed(ReleaseHttp.reason(checkNotNull(failure)))
     }
 
     fun assetForTag(source: ReleaseSource, tag: String, cancellation: ReleaseHttp.Cancellation): ReleaseAsset {
@@ -80,15 +90,15 @@ internal class ReleaseCatalog(private val http: ReleaseHttp) {
     companion object {
         private val TAG = Regex("v?[0-9]+(?:\\.[0-9]+){0,3}")
 
-        private fun isNewer(remote: String, local: String): Boolean {
+        private fun compareVersions(remote: String, local: String): Int {
             val remoteParts = parts(remote)
             val localParts = parts(local)
             for (i in 0 until maxOf(remoteParts.size, localParts.size)) {
                 val a = remoteParts.getOrElse(i) { 0 }
                 val b = localParts.getOrElse(i) { 0 }
-                if (a != b) return a > b
+                if (a != b) return a.compareTo(b)
             }
-            return false
+            return 0
         }
 
         private fun parts(tag: String) = tag.trim().removePrefix("v").split('.').map {

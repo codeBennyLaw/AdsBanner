@@ -40,6 +40,7 @@ internal fun describeInterceptNotifications(context: Context): String {
         "系统：Android ${Build.VERSION.SDK_INT}（API ${Build.VERSION.SDK_INT}）",
         "实时通知接口：" + if (InterceptNotifier.supportsLiveUpdates()) "可用" else "不可用",
         "实时通知授权：" + when {
+            InterceptNotifier.usesStandardNotifications() -> "兼容模式，使用普通通知"
             !InterceptNotifier.supportsLiveUpdates() -> "不适用"
             InterceptNotifier.canPostPromoted(context) -> "已授权"
             else -> "未授权"

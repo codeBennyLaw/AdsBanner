@@ -124,18 +124,28 @@ object InterceptNotifier {
 
     private fun refreshSessions(context: Context) {
         if (synchronized(active) { active.isEmpty() }) return
-        if (!Prefs.interceptNotify || !hasPostPermission(context) ||
-            context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() != true) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (!Prefs.interceptNotify || !hasPostPermission(context) || manager?.areNotificationsEnabled() != true ||
+            manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) {
             cancel(context)
             return
         }
         val now = SystemClock.elapsedRealtime()
+        val visible = runCatching {
+            manager.activeNotifications.mapTo(HashSet()) { it.id }
+        }.getOrNull()
+        val interactive = context.getSystemService(PowerManager::class.java).isInteractive
         val sessions = synchronized(active) { active.values.toList() }
         sessions.forEach { session ->
             val elapsed = now - session.startedAt
-            if (elapsed >= DURATION_MS) cancelOne(context, session.id)
-            else if (context.getSystemService(PowerManager::class.java).isInteractive) {
-                push(context, session, (elapsed * 100 / DURATION_MS).toInt().coerceIn(0, 100), DURATION_MS - elapsed)
+            when {
+                elapsed >= DURATION_MS -> cancelOne(context, session.id)
+                visible != null && session.id !in visible -> {
+                    // Let a new post become visible, without reposting it during the grace period.
+                    if (elapsed >= TICK_MS) synchronized(active) { active.remove(session.id) }
+                }
+                interactive ->
+                    push(context, session, (elapsed * 100 / DURATION_MS).toInt().coerceIn(0, 100), DURATION_MS - elapsed)
             }
         }
         schedule(context)
@@ -185,6 +195,9 @@ object InterceptNotifier {
     /** 系统是否提供实时通知接口（不代表已授权） */
     fun supportsLiveUpdates(): Boolean = LiveUpdate.isSupported()
 
+    fun usesStandardNotifications(): Boolean =
+        !LiveUpdate.isCompatibleDevice(Build.MANUFACTURER, Build.BRAND)
+
     /** 系统是否支持并被授权发布实时通知 */
     fun canPostPromoted(context: Context): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
@@ -193,7 +206,7 @@ object InterceptNotifier {
 
     /** 系统里是否存在实时通知的授权页面 */
     fun canOpenPromotionSettings(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 36) return false
+        if (!supportsLiveUpdates() || usesStandardNotifications()) return false
         return runCatching {
             promotionIntent(context).resolveActivity(context.packageManager) != null
         }.getOrDefault(false)
@@ -234,8 +247,7 @@ object InterceptNotifier {
             // 即便进程被杀，超时后系统也会自己收走
             .setTimeoutAfter(remainingMs)
 
-        // Request each live update independently; the system still applies the user's permission.
-        val requestPromotion = LiveUpdate.isSupported()
+        val requestPromotion = LiveUpdate.canPost(manager)
         if (requestPromotion) LiveUpdate.applyStyle(builder, progress, session.text)
 
         return runCatching {
@@ -306,8 +318,13 @@ object InterceptNotifier {
         fun isSupported(): Boolean =
             Build.VERSION.SDK_INT >= 36 && characteristics != null && permission != null
 
+        // MagicOS can show a system permission card instead of honoring the promotion request.
+        fun isCompatibleDevice(manufacturer: String, brand: String): Boolean =
+            !manufacturer.trim().equals("HONOR", ignoreCase = true) &&
+                !brand.trim().equals("HONOR", ignoreCase = true)
+
         fun canPost(manager: NotificationManager): Boolean {
-            if (!isSupported()) return false
+            if (!isSupported() || usesStandardNotifications()) return false
             return runCatching { permission?.invoke(manager) as? Boolean ?: false }.getOrDefault(false)
         }
 

@@ -17,9 +17,11 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.adsbanner.clean.BuildConfig
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import com.adsbanner.clean.R
 import com.adsbanner.clean.core.AccessibilityHelper
 import com.adsbanner.clean.core.Prefs
@@ -59,10 +61,14 @@ class MainActivity : AppCompatActivity() {
     private var binding = false
     private var openingPage = false
     private var releaseNotesDialog: Dialog? = null
+    private var installPermissionDialog: Dialog? = null
+    private var pendingInstallToken: String? = null
     private val protectionChanged: () -> Unit = { if (!isFinishing && !isDestroyed) refresh() }
     private val updateChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshUpdateButton() }
     private val installPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (ApkInstaller.hasInstallPermission(this)) ApkInstaller.pending(this)?.let(::installApk)
+        val token = pendingInstallToken
+        pendingInstallToken = null
+        if (ApkInstaller.hasInstallPermission(this)) ApkInstaller.pendingForToken(this, token)?.let(::installApk)
     }
 
     private val notificationPermissionLauncher =
@@ -72,6 +78,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingInstallToken = savedInstanceState?.getString(STATE_INSTALL_TOKEN)
         TabletEmbedding.register(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
@@ -153,6 +160,10 @@ class MainActivity : AppCompatActivity() {
 
         btnCheckUpdate = findViewById(R.id.btnCheckUpdate)
         btnCheckUpdate.setOnClickListener { checkForUpdates() }
+        if (BuildConfig.DEBUG) {
+            btnCheckUpdate.isEnabled = false
+            btnCheckUpdate.text = "调试版不支持应用内更新"
+        }
         findViewById<View>(R.id.btnReleaseNotes).setOnClickListener {
             if (releaseNotesDialog?.isShowing != true) releaseNotesDialog = ReleaseNotesDialog.show(this)
         }
@@ -161,12 +172,20 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         releaseNotesDialog?.dismiss()
         releaseNotesDialog = null
+        installPermissionDialog?.dismiss()
+        installPermissionDialog = null
         super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(STATE_INSTALL_TOKEN, pendingInstallToken)
+        super.onSaveInstanceState(outState)
     }
 
     // ------------------------------------------------------------------ 检查更新
 
     private fun checkForUpdates() {
+        if (BuildConfig.DEBUG) return
         if (UpdateDownloadService.isDownloading) { toast("正在下载更新，进度见通知栏"); return }
         ApkInstaller.pending(this)?.let { installApk(it); return }
         if (!btnCheckUpdate.isEnabled) return
@@ -183,6 +202,7 @@ class MainActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 btnCheckUpdate.isEnabled = true
                 refreshUpdateButton()
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@runOnUiThread
                 if (UpdateDownloadService.isDownloading) { toast("正在下载更新，进度见通知栏"); return@runOnUiThread }
                 when (result) {
                     is ReleaseCatalog.Result.New -> showUpdateDialog(result)
@@ -221,9 +241,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun startDownload(info: ReleaseCatalog.Result.New) {
         if (UpdateDownloadService.isDownloading) { toast("正在下载更新，进度见通知栏"); return }
+        ApkInstaller.pending(this)?.let { installApk(it); return }
         // 交给前台服务，切出应用也能继续下载
-        UpdateDownloadService.start(this, info)
-        toast("已开始下载，进度见通知栏")
+        if (UpdateDownloadService.start(this, info)) toast("已开始下载")
+        else toast("无法启动下载，请重新检查更新")
     }
 
     private fun refreshUpdateButton() {
@@ -234,35 +255,43 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleInstallIntent(intent: Intent?) {
         if (intent?.action != UpdateDownloadService.ACTION_INSTALL_UPDATE) return
+        val token = intent.data?.takeIf { it.scheme == UpdateDownloadService.INSTALL_UPDATE_SCHEME }?.schemeSpecificPart
         intent.action = null
-        val file = ApkInstaller.pending(this)
-        if (file != null) installApk(file) else {
-            UpdateDownloadService.clearStaleUpdate(this)
-            toast("安装包不存在，请重新检查更新")
-        }
+        intent.data = null
+        if (BuildConfig.DEBUG) return
+        ApkInstaller.pendingForToken(this, token)?.let(::installApk)
+        UpdateDownloadService.clearStaleUpdate(this)
     }
 
     private fun installApk(file: File) {
-        if (!file.exists() || file.length() <= 0L) {
-            toast("安装包不存在，请重新下载")
-            return
-        }
-
         // Android 8 起安装未知来源应用需要单独授权
         if (!ApkInstaller.hasInstallPermission(this)) {
-            OriginDialog.Builder(this, null)
+            if (pendingInstallToken != null || installPermissionDialog?.isShowing == true) return
+            val token = ApkInstaller.tokenForPending(this, file) ?: return
+            installPermissionDialog = OriginDialog.Builder(this, null)
                 .setTitle("需要安装权限")
                 .setMessage("系统还没有允许 AdsBanner 安装应用。开启后回到应用即可继续安装。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("去设置") { _, _ ->
+                    pendingInstallToken = token
                     runCatching { installPermissionLauncher.launch(ApkInstaller.permissionIntent(this)) }
-                        .onFailure { toast("无法打开设置页") }
+                        .onFailure {
+                            pendingInstallToken = null
+                            toast("无法打开设置页")
+                        }
                 }
                 .show()
             return
         }
 
-        if (!ApkInstaller.launch(this, file)) toast("无法启动安装器")
+        when (ApkInstaller.launch(this, file)) {
+            ApkInstaller.LaunchResult.STARTED -> Unit
+            ApkInstaller.LaunchResult.INVALID_PACKAGE -> {
+                UpdateDownloadService.clearStaleUpdate(this)
+                toast("安装包无效，请重新检查更新")
+            }
+            ApkInstaller.LaunchResult.UNAVAILABLE -> toast("无法启动安装器")
+        }
     }
 
     private fun openRepository() {
@@ -427,12 +456,7 @@ class MainActivity : AppCompatActivity() {
                 tvNotifyHint.text = "已关闭，拦截时不再提示"
                 tvNotifyHint.setTextColor(ContextCompat.getColor(this, R.color.text_tertiary))
             }
-            Build.VERSION.SDK_INT < 36 -> {
-                tvNotifyHint.text =
-                    "当前系统使用普通拦截通知"
-                tvNotifyHint.setTextColor(ContextCompat.getColor(this, R.color.text_tertiary))
-            }
-            !InterceptNotifier.supportsLiveUpdates() -> {
+            !InterceptNotifier.supportsLiveUpdates() || InterceptNotifier.usesStandardNotifications() -> {
                 tvNotifyHint.text = "当前系统使用普通拦截通知"
                 tvNotifyHint.setTextColor(ContextCompat.getColor(this, R.color.text_tertiary))
             }
@@ -518,6 +542,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
+        const val STATE_INSTALL_TOKEN = "pending_install_token"
         const val REPO_URL = "https://github.com/codeBennyLaw/AdsBanner"
     }
 }
