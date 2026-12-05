@@ -95,12 +95,16 @@ class UpdateDownloadService : Service() {
     private var generation = 0
     private var lastNotificationAt = 0L
     private var finishing = false
+    private var progressChannelId = CHANNEL_ID
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
+        if (requiresSharedLiveUpdateChannel() && InterceptNotifier.ensureChannel(this)) {
+            progressChannelId = InterceptNotifier.CHANNEL_ID
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -250,7 +254,7 @@ class UpdateDownloadService : Service() {
         return buildLiveUpdate(builder, percent, "$percent%")
     }
 
-    private fun updateNotification(): Notification.Builder = Notification.Builder(this, CHANNEL_ID)
+    private fun updateNotification(): Notification.Builder = Notification.Builder(this, progressChannelId)
         .setSmallIcon(R.drawable.ic_notify)
         .setCategory(Notification.CATEGORY_PROGRESS)
         .setOngoing(true)
@@ -260,10 +264,14 @@ class UpdateDownloadService : Service() {
     private fun buildLiveUpdate(builder: Notification.Builder, progress: Int, shortText: String): Notification {
         val liveUpdate = InterceptNotifier.LiveUpdate
         val manager = getSystemService(NotificationManager::class.java) ?: return builder.build()
+        if (requiresSharedLiveUpdateChannel() && progressChannelId != InterceptNotifier.CHANNEL_ID) return builder.build()
         if (!liveUpdate.canPost(manager)) return builder.build()
         liveUpdate.applyStyle(builder, progress, shortText)
         return liveUpdate.build(builder)
     }
+
+    private fun requiresSharedLiveUpdateChannel(): Boolean =
+        InterceptNotifier.LiveUpdate.requiresSharedChannel(Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.BRAND)
 
     private fun updateIntent(id: Int, action: String? = null, data: Uri? = null): PendingIntent = PendingIntent.getActivity(
         this, id,

@@ -107,6 +107,8 @@ object InterceptNotifier {
         return id
     }
 
+    internal fun isInterceptNotificationId(id: Int): Boolean = id in ID_BASE..(ID_BASE + ID_SPAN)
+
     private fun schedule(context: Context) {
         application = context.applicationContext
         val now = SystemClock.elapsedRealtime()
@@ -196,7 +198,7 @@ object InterceptNotifier {
     fun supportsLiveUpdates(): Boolean = LiveUpdate.isSupported()
 
     fun usesStandardNotifications(): Boolean =
-        !LiveUpdate.isCompatibleDevice(Build.MANUFACTURER, Build.BRAND)
+        !LiveUpdate.isCompatibleDevice(Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.BRAND)
 
     /** 系统是否支持并被授权发布实时通知 */
     fun canPostPromoted(context: Context): Boolean {
@@ -269,7 +271,7 @@ object InterceptNotifier {
         )
     }
 
-    private fun ensureChannel(context: Context): Boolean {
+    internal fun ensureChannel(context: Context): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
         manager.getNotificationChannel(CHANNEL_ID)?.let { return it.importance != NotificationManager.IMPORTANCE_NONE }
         // 厂商的实时表面通常只认 IMPORTANCE_DEFAULT 及以上的通道
@@ -318,10 +320,16 @@ object InterceptNotifier {
         fun isSupported(): Boolean =
             Build.VERSION.SDK_INT >= 36 && characteristics != null && permission != null
 
-        // MagicOS can show a system permission card instead of honoring the promotion request.
-        fun isCompatibleDevice(manufacturer: String, brand: String): Boolean =
-            !manufacturer.trim().equals("HONOR", ignoreCase = true) &&
-                !brand.trim().equals("HONOR", ignoreCase = true)
+        fun isCompatibleDevice(sdk: Int, manufacturer: String, brand: String): Boolean =
+            sdk == 37 || !isHonorDevice(manufacturer, brand)
+
+        // MagicOS 11 misroutes the authorization buttons on a second Live Update channel.
+        fun requiresSharedChannel(sdk: Int, manufacturer: String, brand: String): Boolean =
+            sdk == 37 && isHonorDevice(manufacturer, brand)
+
+        private fun isHonorDevice(manufacturer: String, brand: String): Boolean =
+            manufacturer.trim().equals("HONOR", ignoreCase = true) ||
+                brand.trim().equals("HONOR", ignoreCase = true)
 
         fun canPost(manager: NotificationManager): Boolean {
             if (!isSupported() || usesStandardNotifications()) return false
