@@ -101,8 +101,8 @@ class UpdateDownloadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        ensureChannel()
-        if (requiresSharedLiveUpdateChannel() && InterceptNotifier.ensureChannel(this)) {
+        val updatesEnabled = ensureChannel()
+        if (updatesEnabled && requiresSharedLiveUpdateChannel() && InterceptNotifier.ensureChannel(this)) {
             progressChannelId = InterceptNotifier.CHANNEL_ID
         }
     }
@@ -175,10 +175,11 @@ class UpdateDownloadService : Service() {
             onFailed("无法保存待安装更新，请重新下载")
             return
         }
-        finishProgress()
         try {
+            // Put the installation reminder in place before removing the foreground progress.
             postNotification(READY_ID, buildReadyNotification(token))
         } finally {
+            finishProgress()
             stopSelf()
         }
     }
@@ -207,14 +208,15 @@ class UpdateDownloadService : Service() {
 
     private fun buildReadyNotification(token: String): Notification {
         val pending = updateIntent(READY_ID, ACTION_INSTALL_UPDATE, Uri.fromParts(INSTALL_UPDATE_SCHEME, token, null))
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = Notification.Builder(this, progressChannelId)
             .setSmallIcon(R.drawable.ic_notify)
             .setCategory(Notification.CATEGORY_STATUS)
             .setContentTitle("AdsBanner $version 已下载")
             .setContentText("点击安装更新")
             .setContentIntent(pending)
-            .addAction(0, "安装", pending)
-            .build()
+            .setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, "安装", pending).build())
+        return buildLiveUpdate(builder, 100, "待安装")
     }
 
     // ------------------------------------------------------------------ 通知
@@ -266,6 +268,7 @@ class UpdateDownloadService : Service() {
         val manager = getSystemService(NotificationManager::class.java) ?: return builder.build()
         if (requiresSharedLiveUpdateChannel() && progressChannelId != InterceptNotifier.CHANNEL_ID) return builder.build()
         if (!liveUpdate.canPost(manager)) return builder.build()
+        builder.setOngoing(true)
         liveUpdate.applyStyle(builder, progress, shortText)
         return liveUpdate.build(builder)
     }
@@ -280,14 +283,15 @@ class UpdateDownloadService : Service() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    private fun ensureChannel() {
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+    private fun ensureChannel(): Boolean {
+        val manager = getSystemService(NotificationManager::class.java) ?: return false
+        manager.getNotificationChannel(CHANNEL_ID)?.let { return it.importance != NotificationManager.IMPORTANCE_NONE }
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "应用更新", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "下载更新时的进度与完成提示"
                 setShowBadge(false)
             }
         )
+        return true
     }
 }
