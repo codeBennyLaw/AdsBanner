@@ -14,7 +14,7 @@ internal fun describeInterceptNotifications(context: Context): String {
 
     val live = manager?.activeNotifications
         ?.filter {
-            it.packageName == context.packageName && it.notification.channelId == InterceptNotifier.CHANNEL_ID
+            it.packageName == context.packageName && InterceptNotifier.isInterceptNotificationId(it.id)
         }
         .orEmpty()
 
