@@ -34,6 +34,15 @@ class SplashResumeTrackerTest {
         assertFalse(diverted.allowsScan(diverted.enter("app", "Main", 10, 3_000)))
     }
 
+    @Test fun earlierActiveRootChangeDoesNotHideTheVerifiedShareOrigin() {
+        val tracker = tracker()
+        tracker.finishScan("app")
+        tracker.enter("app", null, 20, 1_000)
+        tracker.onShareWindow(1_001, 20, originWindow = 10, originActivity = "Main")
+        tracker.enter("app", "ShareActivity", 20, 1_002)
+        assertEquals(SplashResumeTracker.Entry.SHARE_RETURN, tracker.enter("app", "Main", 10, 1_100))
+    }
+
     @Test fun openingAndBackingOutOfDetailsCannotRearmAFinishedScan() {
         val tracker = tracker()
         tracker.finishScan("app")

@@ -382,7 +382,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
             coordinateReadyAt = now + 350L
         }
         if (pkg == prev && declared && page != foregroundActivity && SplashResumeTracker.isShareActivity(page)) {
-            splashResume.onShareWindow(now, windowId.takeIf { it >= 0 })
+            // Windows-changed can move the active root before the share Activity announces its identity.
+            splashResume.onShareWindow(now, windowId.takeIf { it >= 0 }, foregroundActivityWindowId, foregroundActivity)
             stopSplashScan()
         }
         val entry = if (pkg != prev || declared || fromActiveWindow) {
@@ -2010,9 +2011,6 @@ class AdSkipAccessibilityService : AccessibilityService() {
 
         /** 这些包名的事件会污染"前台应用"的判断，直接忽略 */
         private val SHARE_CHOOSER_PACKAGES = setOf("android", "com.android.intentresolver", "com.google.android.intentresolver")
-        private val IGNORED_PACKAGES = setOf(
-            "android",
-            "com.android.systemui"
-        )
+        private val IGNORED_PACKAGES = SHARE_CHOOSER_PACKAGES + "com.android.systemui"
     }
 }

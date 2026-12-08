@@ -56,10 +56,8 @@ internal class SplashResumeTracker {
         }
     }
 
-    fun onShareWindow(now: Long, id: Int? = null) {
-        val originWindow = windowId ?: return
-        val originActivity = activity ?: return
-        if (originWindow == id) return
+    fun onShareWindow(now: Long, id: Int? = null, originWindow: Int? = windowId, originActivity: String? = activity) {
+        if (originWindow == null || originWindow < 0 || originWindow == id || originActivity.isNullOrEmpty()) return
         val current = shareOrigin?.takeIf { now <= it.until }
         if (current == null) shareOrigin = ShareOrigin(originWindow, originActivity, now + 60_000L, id)
         else if (id != null) current.shareWindowId = id
