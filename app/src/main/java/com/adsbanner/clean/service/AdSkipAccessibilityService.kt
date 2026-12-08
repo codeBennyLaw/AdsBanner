@@ -1335,8 +1335,9 @@ class AdSkipAccessibilityService : AccessibilityService() {
             scoreOf(SkipRule.STRONG, target, screen, label) <= 0) return null
         val context = namedAdControl(node, label, target)
         if (context.forbidden) return null
-        if (splashSession.knownControlsOnly && splashSession.packageName == pkg && CainiaoSplashPolicy.isPackage(pkg) &&
-            context.id != CainiaoSplashPolicy.CONTAINER_ID) return null
+        if (splashSession.knownControlsOnly && splashSession.packageName == pkg &&
+            !KnownSplashControls.isControlId(pkg, context.id) &&
+            !(CainiaoSplashPolicy.isPackage(pkg) && context.id == CainiaoSplashPolicy.CONTAINER_ID)) return null
         val dedicatedPage = KnownSplashControls.matches(pkg, knownSplashActivity(node), null, label, target.toTargetBounds(), screen.x, screen.y)
         val xunleiSplash = XunleiSplashPolicy.acceptsTarget(pkg, knownSplashActivity(node), label, node.viewIdResourceName,
             target.toTargetBounds(), screen.x, screen.y) && hasSafeAdEvidenceHierarchy(node) && hasLiveAdMarker(pkg, node.windowId, covered, target,
