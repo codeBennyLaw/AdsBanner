@@ -29,6 +29,11 @@ internal object SplashSkipPolicy {
         JumpAdRule.skipCountdownSeconds(label) == null && JumpAdRule.isAdSkip(label) &&
             compactUpperRight(target, width, height)
 
+    fun fitsPaddedCountdownParent(label: SkipTargetPolicy.Bounds, parent: SkipTargetPolicy.Bounds,
+        width: Int, height: Int): Boolean =
+        parent.contains(label) && label.area > 0 && parent.area <= label.area * 3 &&
+            compactUpperRight(parent, width, height)
+
     /** Unknown touch-only controls need a live countdown and a bounded active scan. */
     fun allowsCountdownFallback(label: String, viewId: String?, target: SkipTargetPolicy.Bounds,
         width: Int, height: Int, activeScan: Boolean, covered: Boolean, safeHierarchy: Boolean): Boolean =

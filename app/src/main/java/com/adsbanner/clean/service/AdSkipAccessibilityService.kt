@@ -1480,7 +1480,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
                     (navigation && (!trustedControl || depth == 0))) return SkipAction.UNSAFE
                 val action = current.isClickable || current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
                 if (!direct && action && !navigation && depth < 4 &&
-                    SkipTargetPolicy.preciseParent(self, Rect().also(current::getBoundsInScreen).toTargetBounds())) {
+                    canClickSkipParent(target, current, self, depth)) {
                     // A parent describing a different action cannot borrow a child's skip label.
                     val parentLabel = SkipRule.buttonLabel(current.text?.toString().orEmpty(), current.contentDescription?.toString().orEmpty())
                     if (current != target && parentLabel.isNotEmpty() && SkipRule.match(parentLabel) == SkipRule.NONE)
@@ -1585,7 +1585,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
                     node.isEnabled && hasClickAction && (node.isVisibleToUser || covered || validated.nativeOnly)) {
                     val parentRect = Rect()
                     node.getBoundsInScreen(parentRect)
-                    val precise = SkipTargetPolicy.preciseParent(self.toTargetBounds(), parentRect.toTargetBounds())
+                    val precise = if (candidate.weak) SkipTargetPolicy.preciseParent(self.toTargetBounds(), parentRect.toTargetBounds())
+                        else canClickSkipParent(candidate.node, node, self.toTargetBounds(), depth)
                     if (precise && node != candidate.node) {
                         val label = SkipRule.buttonLabel(node.text?.toString().orEmpty(), node.contentDescription?.toString().orEmpty())
                         if (node.isEditable || node.isCheckable || node.isScrollable ||
@@ -1721,29 +1722,46 @@ class AdSkipAccessibilityService : AccessibilityService() {
                 hasCainiaoAdEvidence(node, requireVisible = false)) return "跳过"
         }
         if (label.isEmpty() && SkipRule.isAdCloseResourceId(node.viewIdResourceName)) return "×"
-        if (SkipRule.match(label) != SkipRule.STRONG || JumpAdRule.isAdSkip(label)) return label
+        if (SkipRule.match(label) != SkipRule.STRONG || JumpAdRule.hasSkipCountdown(label)) return label
         val parent = node.parent ?: return label
         try {
-            val screen = screenSize()
-            val self = Rect().also(node::getBoundsInScreen)
-            val box = Rect().also(parent::getBoundsInScreen)
-            if (parent.packageName != node.packageName || parent.windowId != node.windowId ||
-                !parent.isEnabled || parent.childCount > 6 ||
-                !SkipTargetPolicy.smallTarget(box.toTargetBounds(), screen.x, screen.y) ||
-                !SkipTargetPolicy.preciseParent(self.toTargetBounds(), box.toTargetBounds()) ||
-                !(parent.isClickable || parent.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })) return label
-            for (index in 0 until parent.childCount) {
-                val sibling = parent.getChild(index) ?: continue
-                try {
-                    val bounds = Rect().also(sibling::getBoundsInScreen)
-                    if (sibling != node && sibling.packageName == node.packageName && sibling.windowId == node.windowId &&
-                        sibling.isEnabled && sibling.isVisibleToUser && box.contains(bounds)) {
-                        SkipRule.withCountdown(label, nodeLabel(sibling))?.let { return it }
-                    }
-                } finally { recycleNode(sibling) }
-            }
-            return label
+            return splitCountdownLabel(node, parent, label) ?: label
         } finally { recycleNode(parent) }
+    }
+
+    private fun canClickSkipParent(target: AccessibilityNodeInfo, parent: AccessibilityNodeInfo,
+        bounds: SkipTargetPolicy.Bounds, depth: Int): Boolean {
+        if (SkipTargetPolicy.preciseParent(bounds, Rect().also(parent::getBoundsInScreen).toTargetBounds())) return true
+        if (depth != 1) return false
+        val label = SkipRule.buttonLabel(target.text?.toString().orEmpty(), target.contentDescription?.toString().orEmpty())
+        return splitCountdownLabel(target, parent, label) != null
+    }
+
+    private fun splitCountdownLabel(node: AccessibilityNodeInfo, parent: AccessibilityNodeInfo, label: String): String? {
+        if (JumpAdRule.hasSkipCountdown(label) || SkipRule.match(label) != SkipRule.STRONG ||
+            parent.packageName != node.packageName || parent.windowId != node.windowId ||
+            !parent.isEnabled || parent.childCount !in 2..6 ||
+            !(parent.isClickable || parent.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })) return null
+        val screen = screenSize()
+        val self = Rect().also(node::getBoundsInScreen)
+        val box = Rect().also(parent::getBoundsInScreen)
+        if (!SkipTargetPolicy.smallTarget(box.toTargetBounds(), screen.x, screen.y)) return null
+        val padded = !SkipTargetPolicy.preciseParent(self.toTargetBounds(), box.toTargetBounds())
+        if (padded && (parent.childCount != 2 || !SplashSkipPolicy.fitsPaddedCountdownParent(
+                self.toTargetBounds(), box.toTargetBounds(), screen.x, screen.y))) return null
+        for (index in 0 until parent.childCount) {
+            val sibling = parent.getChild(index) ?: continue
+            try {
+                val bounds = Rect().also(sibling::getBoundsInScreen)
+                if (sibling == node || sibling.packageName != node.packageName || sibling.windowId != node.windowId ||
+                    !sibling.isEnabled || !sibling.isVisibleToUser || !box.contains(bounds)) continue
+                if (padded && (sibling.isClickable || sibling.isEditable || sibling.isCheckable || bounds.width() <= 0 ||
+                        bounds.height() <= 0 || Rect.intersects(bounds, self) ||
+                        sibling.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })) continue
+                SkipRule.withCountdown(label, nodeLabel(sibling))?.let { return it }
+            } finally { recycleNode(sibling) }
+        }
+        return null
     }
 
     private fun nodeLabel(node: AccessibilityNodeInfo): String =

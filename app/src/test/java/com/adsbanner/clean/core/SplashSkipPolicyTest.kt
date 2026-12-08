@@ -13,6 +13,15 @@ class SplashSkipPolicyTest {
         assertFalse(SplashSkipPolicy.allowsMarkedAdTouch("跳过广告", corner.copy(top = 620, bottom = 700), 1000, 2000))
     }
 
+    @Test fun gaodeStyleSplitCountdownCanUseItsCompactPaddedParent() {
+        val label = SkipTargetPolicy.Bounds(969, 188, 1139, 246)
+        val parent = SkipTargetPolicy.Bounds(902, 168, 1172, 266)
+        assertFalse(SkipTargetPolicy.preciseParent(label, parent))
+        assertTrue(SplashSkipPolicy.fitsPaddedCountdownParent(label, parent, 1220, 2712))
+        assertFalse(SplashSkipPolicy.fitsPaddedCountdownParent(label, parent.copy(left = 620), 1220, 2712))
+        assertEquals("跳过广告 2", SkipRule.withCountdown("跳过广告", "2"))
+    }
+
     @Test fun knownScrollingAndPagingContainersAreUnsafeEvenBeforeTheyExposeScrollableFlags() {
         for (name in listOf("android.widget.ScrollView", "android.widget.HorizontalScrollView", "androidx.core.widget.NestedScrollView", "androidx.recyclerview.widget.RecyclerView", "android.widget.ListView", "androidx.viewpager2.widget.ViewPager2"))
             assertTrue(name, SplashSkipPolicy.isNavigationContainer(name))
