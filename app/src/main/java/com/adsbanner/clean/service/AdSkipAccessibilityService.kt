@@ -85,7 +85,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
     private data class PendingSkip(val candidate: Candidate, val pkg: String, val bounds: Rect,
         val gesture: Boolean, val startedAt: Long, val windowId: Int, val startedUptime: Long,
         val activity: String, val windowBounds: SkipTargetPolicy.Bounds?, val absentAt: Long? = null,
-        val resultOnly: Boolean = false, val requiresWindowReplacement: Boolean = false)
+        val resultOnly: Boolean = false, val requiresWindowReplacement: Boolean = false,
+        val replacementRetries: Int = 0, val retryReplacement: Boolean = false)
     private data class FailedSkip(val node: AccessibilityNodeInfo, val label: String, val failures: Int, val failedAt: Long)
     private data class ValidatedTarget(val bounds: Rect, val nativeOnly: Boolean, val coordinateOnly: Boolean = false)
     private enum class SkipAction { DIRECT, COORDINATE_ONLY, UNSAFE }
@@ -732,11 +733,13 @@ class AdSkipAccessibilityService : AccessibilityService() {
     }
 
     private fun beginSkipVerification(candidate: Candidate, pkg: String, gesture: Boolean, windowBounds: SkipTargetPolicy.Bounds?, schedule: Boolean = true,
-        startedAt: Long = SystemClock.elapsedRealtime(), startedUptime: Long = SystemClock.uptimeMillis()) {
+        startedAt: Long = SystemClock.elapsedRealtime(), startedUptime: Long = SystemClock.uptimeMillis(),
+        replacementRetries: Int = 0) {
         clearPendingSkip()
         pendingSkip = PendingSkip(candidate.copy(node = copyNode(candidate.node)), pkg,
             Rect().also(candidate.node::getBoundsInScreen), gesture, startedAt,
-            candidate.node.windowId, startedUptime, knownSplashActivity(candidate.node), windowBounds)
+            candidate.node.windowId, startedUptime, knownSplashActivity(candidate.node), windowBounds,
+            replacementRetries = replacementRetries)
         if (BuildConfig.DEBUG && !gesture) SplashDiagnostics.submitted(pkg, splashSession.age(startedAt))
         if (schedule) handler.postDelayed(verifySkip, 80L)
     }
@@ -801,13 +804,22 @@ class AdSkipAccessibilityService : AccessibilityService() {
                 // Countdown widgets can replace their node every tick; look for the same control before counting.
                 val replacement = findReplacementSkip(checkNotNull(root), pending)
                 if (replacement != null) {
+                    val retry = !pending.resultOnly && !pending.gesture && pending.candidate.weak &&
+                        SkipRetryPolicy.allowsRebuiltClose(pending.replacementRetries, node.viewIdResourceName,
+                            replacement.viewIdResourceName, replacement.windowId == pending.windowId,
+                            Rect().also(replacement::getBoundsInScreen) == pending.bounds)
                     recycleNode(node)
-                    pendingSkip = pending.copy(candidate = pending.candidate.copy(node = replacement), absentAt = null)
+                    pendingSkip = pending.copy(candidate = pending.candidate.copy(node = replacement), absentAt = null,
+                        retryReplacement = retry)
+                    handler.removeCallbacks(verifySkip)
+                    handler.postDelayed(verifySkip, (SkipRetryPolicy.REPLACEMENT_DELAY_MS - elapsed).coerceIn(40L, 100L))
+                    return
                 } else {
                     confirmPendingDisappearance()
                     return
                 }
             } else if (pending.absentAt != null) pendingSkip = pending.copy(absentAt = null)
+            if (retryRebuiltClose(elapsed, allowFallback)) return
             if (SplashSkipConfirmationPolicy.awaitWindowResult(elapsed, root.windowId == pending.windowId)) {
                 handler.removeCallbacks(verifySkip)
                 handler.postDelayed(verifySkip, 100L)
@@ -850,6 +862,26 @@ class AdSkipAccessibilityService : AccessibilityService() {
                 }
             } finally { recycleNode(current.candidate.node) }
         } finally { root?.let(::recycleNode) }
+    }
+
+    private fun retryRebuiltClose(elapsed: Long, allowFallback: Boolean): Boolean {
+        val pending = pendingSkip?.takeIf { it.retryReplacement && !it.resultOnly } ?: return false
+        val delay = SkipRetryPolicy.REPLACEMENT_DELAY_MS - elapsed
+        if (!allowFallback) return true
+        if (delay > 0) {
+            handler.removeCallbacks(verifySkip)
+            handler.postDelayed(verifySkip, delay.coerceAtLeast(40L))
+            return true
+        }
+        pendingSkip = null
+        if (!applicationCovered(pending.windowId) &&
+            clickCandidate(pending.candidate, pending.pkg, covered = false,
+                replacementRetries = pending.replacementRetries + 1)) {
+            recycleNode(pending.candidate.node)
+            return true
+        }
+        pendingSkip = pending.copy(retryReplacement = false)
+        return false
     }
 
     private fun confirmPendingDisappearance() {
@@ -1517,7 +1549,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
         } finally { recycleNode(root); recycleWindows(screenWindows) }
     }
 
-    private fun clickCandidate(candidate: Candidate, pkg: String, covered: Boolean): Boolean {
+    private fun clickCandidate(candidate: Candidate, pkg: String, covered: Boolean, replacementRetries: Int = 0): Boolean {
         candidate.gestureAllowed = false
         val validated = validatedBounds(candidate, pkg, covered) ?: return false
         val self = validated.bounds
@@ -1559,7 +1591,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
                         val startedUptime = SystemClock.uptimeMillis()
                         if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                             beginSkipVerification(candidate, pkg, gesture = false, windowBounds = windowBounds,
-                                startedAt = startedAt, startedUptime = startedUptime)
+                                startedAt = startedAt, startedUptime = startedUptime, replacementRetries = replacementRetries)
                             return true
                         }
                     }
