@@ -1373,6 +1373,9 @@ class AdSkipAccessibilityService : AccessibilityService() {
         val now = SystemClock.elapsedRealtime()
         if (!splashSession.pending(now, Prefs.splashWindowMs) || !splashCountdown.canAttempt(node.windowId, target.toTargetBounds())) return null
         if (trustedControl && !covered) return action
+        if (!covered && !splashSession.resumed && splashSession.packageName == pkg &&
+            SplashSkipPolicy.allowsMarkedAdTouch(label, target.toTargetBounds(), screen.x, screen.y) &&
+            hasLiveAdMarker(pkg, node.windowId, false, target, treeEvidence = treeEvidence)) return action
         return action.takeIf {
             SplashSkipPolicy.allowsCountdownFallback(label, node.viewIdResourceName, target.toTargetBounds(), screen.x, screen.y,
                 activeScan = splashSession.packageName == pkg && splashSession.pending(now, Prefs.splashWindowMs),

@@ -24,6 +24,11 @@ internal object SplashSkipPolicy {
             target.left >= width * 0.55f && target.bottom <= height * 0.25f &&
             SkipTargetPolicy.score(SkipRule.STRONG, target, width, height) == 100
 
+    /** A touch-only label without a timer needs explicit wording and separate live ad evidence. */
+    fun allowsMarkedAdTouch(label: String, target: SkipTargetPolicy.Bounds, width: Int, height: Int): Boolean =
+        JumpAdRule.skipCountdownSeconds(label) == null && JumpAdRule.isAdSkip(label) &&
+            compactUpperRight(target, width, height)
+
     /** Unknown touch-only controls need a live countdown and a bounded active scan. */
     fun allowsCountdownFallback(label: String, viewId: String?, target: SkipTargetPolicy.Bounds,
         width: Int, height: Int, activeScan: Boolean, covered: Boolean, safeHierarchy: Boolean): Boolean =

@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SplashSkipPolicyTest {
+    @Test fun independentlyMarkedTouchOnlyControlsStillNeedExplicitAdWordingAndCornerBounds() {
+        val corner = SkipTargetPolicy.Bounds(800, 150, 960, 230)
+        assertTrue(SplashSkipPolicy.allowsMarkedAdTouch("跳过广告", corner, 1000, 2000))
+        assertTrue(SplashSkipPolicy.allowsMarkedAdTouch("Skip ad", corner, 1000, 2000))
+        for (label in listOf("跳过", "跳过 0", "跳过 1", "跳过广告设置"))
+            assertFalse(label, SplashSkipPolicy.allowsMarkedAdTouch(label, corner, 1000, 2000))
+        assertFalse(SplashSkipPolicy.allowsMarkedAdTouch("跳过广告", corner.copy(top = 620, bottom = 700), 1000, 2000))
+    }
+
     @Test fun knownScrollingAndPagingContainersAreUnsafeEvenBeforeTheyExposeScrollableFlags() {
         for (name in listOf("android.widget.ScrollView", "android.widget.HorizontalScrollView", "androidx.core.widget.NestedScrollView", "androidx.recyclerview.widget.RecyclerView", "android.widget.ListView", "androidx.viewpager2.widget.ViewPager2"))
             assertTrue(name, SplashSkipPolicy.isNavigationContainer(name))
