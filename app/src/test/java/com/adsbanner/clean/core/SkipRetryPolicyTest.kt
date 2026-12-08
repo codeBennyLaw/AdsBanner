@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SkipRetryPolicyTest {
+    @Test fun rebuiltSplashCloseCanRetryTwiceInItsOriginalWindowAndPosition() {
+        val close = "app:id/splash_close_btn"
+        assertTrue(SkipRetryPolicy.allowsRebuiltClose(0, close, close, true, true))
+        assertTrue(SkipRetryPolicy.allowsRebuiltClose(1, close, close, true, true))
+        assertFalse(SkipRetryPolicy.allowsRebuiltClose(2, close, close, true, true))
+        assertFalse(SkipRetryPolicy.allowsRebuiltClose(0, close, close, false, true))
+        assertFalse(SkipRetryPolicy.allowsRebuiltClose(0, close, close, true, false))
+        assertFalse(SkipRetryPolicy.allowsRebuiltClose(0, close, "app:id/splash_cross", true, true))
+        assertFalse(SkipRetryPolicy.allowsRebuiltClose(0, "app:id/toolbar_close", "app:id/toolbar_close", true, true))
+    }
+
     @Test fun firstFailureAllowsAnotherRoundAfterBackoff() {
         assertFalse(SkipRetryPolicy.allows(1, 1_000, 1_349))
         assertTrue(SkipRetryPolicy.allows(1, 1_000, 1_350))

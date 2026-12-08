@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SplashScanSessionTest {
+    @Test fun layoutScrollRetainsOnlyTheOriginalWindowForTheRestOfTheEarlyLaunch() {
+        val session = SplashScanSession()
+        session.start("app", 1_000)
+        assertTrue(session.retainAfterLayoutScroll(1_600, 7))
+        assertEquals(7, session.layoutScrollWindowId)
+        assertFalse(session.allowWeak(1_650))
+        assertFalse(session.allowAdClose(1_650, 10_000))
+        assertFalse(session.retainAfterLayoutScroll(1_700, 8))
+        assertTrue(session.retainAfterLayoutScroll(2_900, 7))
+        assertFalse(session.pending(3_001, 10_000))
+        session.start("app", 4_000, resumed = true)
+        assertFalse(session.retainAfterLayoutScroll(4_100, 7))
+    }
+
     @Test fun aFeedScrollKeepsOnlyKnownControlQueriesWithinTheOriginalDeadline() {
         val session = SplashScanSession()
         session.start("tv.danmaku.bili", 1000)

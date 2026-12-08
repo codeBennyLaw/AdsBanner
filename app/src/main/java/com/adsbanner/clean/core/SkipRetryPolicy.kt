@@ -7,4 +7,11 @@ internal object SkipRetryPolicy {
         2 -> now - failedAt >= 700L
         else -> false
     }
+
+    const val REPLACEMENT_DELAY_MS = 250L
+
+    fun allowsRebuiltClose(retries: Int, originalId: String?, replacementId: String?,
+        sameWindow: Boolean, sameBounds: Boolean): Boolean =
+        retries in 0..1 && sameWindow && sameBounds && originalId == replacementId &&
+            SkipRule.isSplashAdControlResourceId(originalId)
 }

@@ -19,6 +19,21 @@ internal object SplashSkipPolicy {
         SkipRule.match(label) == SkipRule.STRONG &&
             (JumpAdRule.hasSkipCountdown(label) || SkipRule.isAdSkipResourceId(viewId) || nearbyAd)
 
+    fun compactUpperRight(target: SkipTargetPolicy.Bounds, width: Int, height: Int): Boolean =
+        target.width <= width * 0.32f && target.height <= height * 0.08f &&
+            target.left >= width * 0.55f && target.bottom <= height * 0.25f &&
+            SkipTargetPolicy.score(SkipRule.STRONG, target, width, height) == 100
+
+    /** A touch-only label without a timer needs explicit wording and separate live ad evidence. */
+    fun allowsMarkedAdTouch(label: String, target: SkipTargetPolicy.Bounds, width: Int, height: Int): Boolean =
+        JumpAdRule.skipCountdownSeconds(label) == null && JumpAdRule.isAdSkip(label) &&
+            compactUpperRight(target, width, height)
+
+    fun fitsPaddedCountdownParent(label: SkipTargetPolicy.Bounds, parent: SkipTargetPolicy.Bounds,
+        width: Int, height: Int): Boolean =
+        parent.contains(label) && label.area > 0 && parent.area <= label.area * 3 &&
+            compactUpperRight(parent, width, height)
+
     /** Unknown touch-only controls need a live countdown and a bounded active scan. */
     fun allowsCountdownFallback(label: String, viewId: String?, target: SkipTargetPolicy.Bounds,
         width: Int, height: Int, activeScan: Boolean, covered: Boolean, safeHierarchy: Boolean): Boolean =

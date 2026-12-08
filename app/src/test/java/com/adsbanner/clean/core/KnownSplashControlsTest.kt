@@ -66,4 +66,41 @@ class KnownSplashControlsTest {
         assertTrue(KnownSplashControls.matches(hd, "$pkg.MainActivityV2", "$hd:id/count_down", "跳过3s", button, 1000, 2000))
         assertFalse(KnownSplashControls.isControlId(hd, "$pkg:id/count_down"))
     }
+
+    @Test fun honorMarketSupportsBothVersionsOfTheTopRightSkipControl() {
+        val market = "com.hihonor.appmarket"
+        val main = "$market.module.main.MainActivity"
+        val oldBounds = SkipTargetPolicy.Bounds(857, 141, 1008, 213)
+        val newBounds = SkipTargetPolicy.Bounds(956, 188, 1180, 278)
+        assertTrue(KnownSplashControls.hasControls(market))
+        assertEquals(setOf("$market:id/tv_operation_skip", "$market:id/btn_skip"), KnownSplashControls.queryIds(market).toSet())
+        assertTrue(KnownSplashControls.matches(market, main, "$market:id/tv_operation_skip", "跳过 2", oldBounds, 1080, 2400))
+        assertTrue(KnownSplashControls.matches(market, main, "$market:id/btn_skip", "跳过 1", newBounds, 1264, 2800))
+        assertEquals("跳过 1", KnownSplashControls.normalizeLabel(market, main, "$market:id/btn_skip", "1", newBounds, 1264, 2800))
+    }
+
+    @Test fun honorMarketShortcutRequiresItsVerifiedPageIdAndCompactUpperCorner() {
+        val market = "com.hihonor.appmarket"
+        val main = "$market.module.main.MainActivity"
+        val id = "$market:id/btn_skip"
+        val corner = SkipTargetPolicy.Bounds(800, 120, 940, 180)
+        assertFalse(KnownSplashControls.matches(market, "", id, "跳过 1", corner, 1000, 2000))
+        assertFalse(KnownSplashControls.matches(market, "$market.SearchActivity", id, "跳过 1", corner, 1000, 2000))
+        assertFalse(KnownSplashControls.matches("other.app", main, id, "跳过 1", corner, 1000, 2000))
+        assertFalse(KnownSplashControls.matches(market, main, "$market:id/skip", "跳过 1", corner, 1000, 2000))
+        assertFalse(KnownSplashControls.matches(market, main, id, "跳过 0", corner, 1000, 2000))
+        assertFalse(KnownSplashControls.matches(market, main, id, "跳过 1", button, 1000, 2000))
+        assertNull(KnownSplashControls.normalizeLabel(market, main, id, "", corner.copy(left = 510), 1000, 2000))
+    }
+
+    @Test fun kugouAdSdkControlNeedsTheVerifiedSplashPageAndCompactBounds() {
+        val app = "com.kugou.android"
+        val splash = "$app.app.splash.SplashActivity"
+        val corner = SkipTargetPolicy.Bounds(918, 191, 1157, 310)
+        assertTrue(KnownSplashControls.matches(app, splash, null, "跳过", corner, 1200, 2640))
+        assertEquals("跳过", KnownSplashControls.normalizeLabel(app, splash, null, "GdtCountDownView", corner, 1200, 2640))
+        assertNull(KnownSplashControls.normalizeLabel(app, "$app.MainActivity", null, "GdtCountDownView", corner, 1200, 2640))
+        assertNull(KnownSplashControls.normalizeLabel(app, splash, null, "createSkipView", corner, 1200, 2640))
+        assertNull(KnownSplashControls.normalizeLabel(app, splash, null, "GdtCountDownView", corner.copy(left = 400), 1200, 2640))
+    }
 }

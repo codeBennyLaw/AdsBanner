@@ -85,7 +85,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
     private data class PendingSkip(val candidate: Candidate, val pkg: String, val bounds: Rect,
         val gesture: Boolean, val startedAt: Long, val windowId: Int, val startedUptime: Long,
         val activity: String, val windowBounds: SkipTargetPolicy.Bounds?, val absentAt: Long? = null,
-        val resultOnly: Boolean = false, val requiresWindowReplacement: Boolean = false)
+        val resultOnly: Boolean = false, val requiresWindowReplacement: Boolean = false,
+        val replacementRetries: Int = 0, val retryReplacement: Boolean = false)
     private data class FailedSkip(val node: AccessibilityNodeInfo, val label: String, val failures: Int, val failedAt: Long)
     private data class ValidatedTarget(val bounds: Rect, val nativeOnly: Boolean, val coordinateOnly: Boolean = false)
     private enum class SkipAction { DIRECT, COORDINATE_ONLY, UNSAFE }
@@ -234,6 +235,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
                 (KnownSplashControls.hasControls(pkg) || CainiaoSplashPolicy.isPackage(pkg)) && pendingSkip == null) {
                 splashSession.restrictToKnownControls()
                 scheduleSplashScan(0L)
+            } else if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED && pendingSkip == null && retainLayoutScroll(event, pkg)) {
+                scheduleSplashScan(0L)
             } else {
                 val keepResult = canFinishPendingAfterInteraction(event)
                 val waitForReplacement = !keepResult && pendingSkip?.let { pending ->
@@ -258,6 +261,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             event.className?.toString()?.let { it.endsWith(".ChooserActivity") || it.endsWith(".ResolverActivity") } == true) {
             splashResume.onTransientWindow()
+            if (pkg in SHARE_CHOOSER_PACKAGES) splashResume.onShareWindow(SystemClock.elapsedRealtime())
             stopSplashScan()
             return
         }
@@ -377,6 +381,11 @@ class AdSkipAccessibilityService : AccessibilityService() {
             coordinateWindowId = windowId
             coordinateReadyAt = now + 350L
         }
+        if (pkg == prev && declared && page != foregroundActivity && SplashResumeTracker.isShareActivity(page)) {
+            // Windows-changed can move the active root before the share Activity announces its identity.
+            splashResume.onShareWindow(now, windowId.takeIf { it >= 0 }, foregroundActivityWindowId, foregroundActivity)
+            stopSplashScan()
+        }
         val entry = if (pkg != prev || declared || fromActiveWindow) {
             splashResume.enter(pkg, page.takeIf { declared }, windowId.takeIf { it >= 0 }, now)
         } else {
@@ -406,7 +415,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
         if (pkg != prev || (canStartScan && !earlyLaunch && !awaitingResult)) {
             stopSplashScan()
             if (canStartScan && Prefs.skipSplash && ProtectionStore.allows(pkg) && embeddedPagePackage != pkg && !AppInfoHelper.isHomeOrSystem(this, pkg)) {
-                splashSession.start(pkg, now, resumed = entry != SplashResumeTracker.Entry.LAUNCH, knownControlsOnly = mainReturn)
+                splashSession.start(pkg, now, resumed = entry != SplashResumeTracker.Entry.LAUNCH,
+                    knownControlsOnly = mainReturn, sharingReturn = entry == SplashResumeTracker.Entry.SHARE_RETURN)
                 if (BuildConfig.DEBUG) {
                     SplashDiagnostics.start(this, pkg)
                     cainiaoTraceNextAt = 0L
@@ -487,6 +497,15 @@ class AdSkipAccessibilityService : AccessibilityService() {
     private fun isScreenInteractive(): Boolean =
         getSystemService(android.os.PowerManager::class.java)?.isInteractive != false &&
             getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true
+
+    private fun retainLayoutScroll(event: AccessibilityEvent, pkg: String): Boolean {
+        val source = event.source ?: return false
+        try {
+            if (source.packageName?.toString() != pkg || source.windowId != event.windowId ||
+                !hasSafeAdEvidenceHierarchy(source)) return false
+            return splashSession.retainAfterLayoutScroll(SystemClock.elapsedRealtime(), event.windowId)
+        } finally { recycleNode(source) }
+    }
 
     private fun stopSplashScan(preservePendingResult: Boolean = false, diagnosticReason: SplashScanEndReason? = null) {
         val keepResult = preservePendingResult && pendingSkip != null
@@ -687,7 +706,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
         }
 
         // Custom rules keep priority, but an inactive/unmatched rule must not force a full tree walk.
-        if (!splashSession.resumed && activeRules.any { it.appliesTo(pkg, foregroundActivity, splashSession.age(now)) }) {
+        if (!splashSession.resumed && splashSession.layoutScrollWindowId == null &&
+            activeRules.any { it.appliesTo(pkg, foregroundActivity, splashSession.age(now)) }) {
             val exact = findCandidates(pkg, false, covered, active, screenWindows, localOnly = true)
             if (exact.isNotEmpty()) {
                 actOnCandidates(exact, pkg, covered)
@@ -720,11 +740,13 @@ class AdSkipAccessibilityService : AccessibilityService() {
     }
 
     private fun beginSkipVerification(candidate: Candidate, pkg: String, gesture: Boolean, windowBounds: SkipTargetPolicy.Bounds?, schedule: Boolean = true,
-        startedAt: Long = SystemClock.elapsedRealtime(), startedUptime: Long = SystemClock.uptimeMillis()) {
+        startedAt: Long = SystemClock.elapsedRealtime(), startedUptime: Long = SystemClock.uptimeMillis(),
+        replacementRetries: Int = 0) {
         clearPendingSkip()
         pendingSkip = PendingSkip(candidate.copy(node = copyNode(candidate.node)), pkg,
             Rect().also(candidate.node::getBoundsInScreen), gesture, startedAt,
-            candidate.node.windowId, startedUptime, knownSplashActivity(candidate.node), windowBounds)
+            candidate.node.windowId, startedUptime, knownSplashActivity(candidate.node), windowBounds,
+            replacementRetries = replacementRetries)
         if (BuildConfig.DEBUG && !gesture) SplashDiagnostics.submitted(pkg, splashSession.age(startedAt))
         if (schedule) handler.postDelayed(verifySkip, 80L)
     }
@@ -789,13 +811,24 @@ class AdSkipAccessibilityService : AccessibilityService() {
                 // Countdown widgets can replace their node every tick; look for the same control before counting.
                 val replacement = findReplacementSkip(checkNotNull(root), pending)
                 if (replacement != null) {
+                    val retry = !pending.resultOnly && !pending.gesture && pending.candidate.weak &&
+                        SkipRetryPolicy.allowsRebuiltClose(pending.replacementRetries, node.viewIdResourceName,
+                            replacement.viewIdResourceName, replacement.windowId == pending.windowId,
+                            Rect().also(replacement::getBoundsInScreen) == pending.bounds)
                     recycleNode(node)
-                    pendingSkip = pending.copy(candidate = pending.candidate.copy(node = replacement), absentAt = null)
+                    pendingSkip = pending.copy(candidate = pending.candidate.copy(node = replacement), absentAt = null,
+                        retryReplacement = retry)
+                    if (retry) {
+                        handler.removeCallbacks(verifySkip)
+                        handler.postDelayed(verifySkip, (SkipRetryPolicy.REPLACEMENT_DELAY_MS - elapsed).coerceIn(40L, 100L))
+                        return
+                    }
                 } else {
                     confirmPendingDisappearance()
                     return
                 }
             } else if (pending.absentAt != null) pendingSkip = pending.copy(absentAt = null)
+            if (root.windowId == pending.windowId && retryRebuiltClose(elapsed, allowFallback)) return
             if (SplashSkipConfirmationPolicy.awaitWindowResult(elapsed, root.windowId == pending.windowId)) {
                 handler.removeCallbacks(verifySkip)
                 handler.postDelayed(verifySkip, 100L)
@@ -838,6 +871,26 @@ class AdSkipAccessibilityService : AccessibilityService() {
                 }
             } finally { recycleNode(current.candidate.node) }
         } finally { root?.let(::recycleNode) }
+    }
+
+    private fun retryRebuiltClose(elapsed: Long, allowFallback: Boolean): Boolean {
+        val pending = pendingSkip?.takeIf { it.retryReplacement && !it.resultOnly } ?: return false
+        val delay = SkipRetryPolicy.REPLACEMENT_DELAY_MS - elapsed
+        if (!allowFallback) return true
+        if (delay > 0) {
+            handler.removeCallbacks(verifySkip)
+            handler.postDelayed(verifySkip, delay.coerceAtLeast(40L))
+            return true
+        }
+        pendingSkip = null
+        if (!applicationCovered(pending.windowId) &&
+            clickCandidate(pending.candidate, pending.pkg, covered = false,
+                replacementRetries = pending.replacementRetries + 1)) {
+            recycleNode(pending.candidate.node)
+            return true
+        }
+        pendingSkip = pending.copy(retryReplacement = false)
+        return false
     }
 
     private fun confirmPendingDisappearance() {
@@ -1279,6 +1332,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
             !splashSession.pending(SystemClock.elapsedRealtime(), Prefs.splashWindowMs)) return null
         if (!candidate.node.refresh() || candidate.node.packageName?.toString() != pkg ||
             !candidate.node.isEnabled || candidate.node.isEditable) return null
+        if (candidate.weak && (covered || applicationCovered(candidate.node.windowId))) return null
         val statusBarTarget = isStatusBarTarget(candidate.node)
         if (!covered && !candidate.node.isVisibleToUser && !statusBarTarget) return null
         val self = Rect().also(candidate.node::getBoundsInScreen)
@@ -1318,7 +1372,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
             coordinateOnly = action == SkipAction.COORDINATE_ONLY
             if (candidate.node.isVisibleToUser) jumpGuard.onAdCandidate(pkg, label)
         }
-        return ValidatedTarget(self, statusBarTarget, coordinateOnly)
+        return ValidatedTarget(self, statusBarTarget || splashSession.layoutScrollWindowId != null || splashSession.sharingReturn, coordinateOnly)
     }
 
     /** Shared with jump protection so ordinary ad-related text cannot authorize an automatic return either. */
@@ -1335,8 +1389,9 @@ class AdSkipAccessibilityService : AccessibilityService() {
             scoreOf(SkipRule.STRONG, target, screen, label) <= 0) return null
         val context = namedAdControl(node, label, target)
         if (context.forbidden) return null
-        if (splashSession.knownControlsOnly && splashSession.packageName == pkg && CainiaoSplashPolicy.isPackage(pkg) &&
-            context.id != CainiaoSplashPolicy.CONTAINER_ID) return null
+        if (splashSession.knownControlsOnly && splashSession.packageName == pkg &&
+            !KnownSplashControls.isControlId(pkg, context.id) &&
+            !(CainiaoSplashPolicy.isPackage(pkg) && context.id == CainiaoSplashPolicy.CONTAINER_ID)) return null
         val dedicatedPage = KnownSplashControls.matches(pkg, knownSplashActivity(node), null, label, target.toTargetBounds(), screen.x, screen.y)
         val xunleiSplash = XunleiSplashPolicy.acceptsTarget(pkg, knownSplashActivity(node), label, node.viewIdResourceName,
             target.toTargetBounds(), screen.x, screen.y) && hasSafeAdEvidenceHierarchy(node) && hasLiveAdMarker(pkg, node.windowId, covered, target,
@@ -1345,6 +1400,18 @@ class AdSkipAccessibilityService : AccessibilityService() {
         // A text pair supplies ad proof, not permission to borrow a scrolling ancestor's action.
         val action = skipActionOf(node, context.id != null || dedicatedPage)
         if (action == SkipAction.UNSAFE) return null
+        val layoutWindow = splashSession.layoutScrollWindowId
+        if (layoutWindow != null) {
+            if (covered || node.windowId != layoutWindow || action != SkipAction.DIRECT ||
+                !SplashSkipPolicy.compactUpperRight(target.toTargetBounds(), screen.x, screen.y)) return null
+            if (!trustedControl && JumpAdRule.skipCountdownSeconds(label)?.let { it in 1..10 } != true) return null
+        }
+        if (splashSession.sharingReturn) {
+            if (covered || action != SkipAction.DIRECT ||
+                !SplashSkipPolicy.compactUpperRight(target.toTargetBounds(), screen.x, screen.y)) return null
+            if (!trustedControl && (!JumpAdRule.hasSkipCountdown(label) ||
+                    !hasLiveAdMarker(pkg, node.windowId, false, target, treeEvidence = treeEvidence))) return null
+        }
         if (action == SkipAction.DIRECT) {
             if (trustedControl || SplashSkipPolicy.hasEvidence(label, node.viewIdResourceName, nearbyAd = false) ||
                 SplashSkipPolicy.hasEvidence(label, node.viewIdResourceName,
@@ -1354,6 +1421,9 @@ class AdSkipAccessibilityService : AccessibilityService() {
         val now = SystemClock.elapsedRealtime()
         if (!splashSession.pending(now, Prefs.splashWindowMs) || !splashCountdown.canAttempt(node.windowId, target.toTargetBounds())) return null
         if (trustedControl && !covered) return action
+        if (!covered && !splashSession.resumed && splashSession.packageName == pkg &&
+            SplashSkipPolicy.allowsMarkedAdTouch(label, target.toTargetBounds(), screen.x, screen.y) &&
+            hasLiveAdMarker(pkg, node.windowId, false, target, treeEvidence = treeEvidence)) return action
         return action.takeIf {
             SplashSkipPolicy.allowsCountdownFallback(label, node.viewIdResourceName, target.toTargetBounds(), screen.x, screen.y,
                 activeScan = splashSession.packageName == pkg && splashSession.pending(now, Prefs.splashWindowMs),
@@ -1414,7 +1484,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
                     (navigation && (!trustedControl || depth == 0))) return SkipAction.UNSAFE
                 val action = current.isClickable || current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
                 if (!direct && action && !navigation && depth < 4 &&
-                    SkipTargetPolicy.preciseParent(self, Rect().also(current::getBoundsInScreen).toTargetBounds())) {
+                    canClickSkipParent(target, current, self, depth)) {
                     // A parent describing a different action cannot borrow a child's skip label.
                     val parentLabel = SkipRule.buttonLabel(current.text?.toString().orEmpty(), current.contentDescription?.toString().orEmpty())
                     if (current != target && parentLabel.isNotEmpty() && SkipRule.match(parentLabel) == SkipRule.NONE)
@@ -1495,7 +1565,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
         } finally { recycleNode(root); recycleWindows(screenWindows) }
     }
 
-    private fun clickCandidate(candidate: Candidate, pkg: String, covered: Boolean): Boolean {
+    private fun clickCandidate(candidate: Candidate, pkg: String, covered: Boolean, replacementRetries: Int = 0): Boolean {
         candidate.gestureAllowed = false
         val validated = validatedBounds(candidate, pkg, covered) ?: return false
         val self = validated.bounds
@@ -1505,6 +1575,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
             if (!splashCountdown.canAttempt(candidate.node.windowId, key)) candidate.gestureAllowed = false
         }
         if (validated.coordinateOnly) return false
+        val hiddenNodeAllowed = covered || (validated.nativeOnly && isStatusBarTarget(candidate.node))
 
         // 优先点节点自身。向上找可点击父节点时，必须确认父节点没有明显放大成容器，
         // 否则会点到容器中心 —— 广告层里「×」和「⋮」常挂在同一个可点击容器下，就会点偏。
@@ -1516,10 +1587,11 @@ class AdSkipAccessibilityService : AccessibilityService() {
                     it.id == AccessibilityNodeInfo.ACTION_CLICK
                 }
                 if (node.packageName?.toString() == pkg && node.windowId == candidate.node.windowId &&
-                    node.isEnabled && hasClickAction && (node.isVisibleToUser || covered || validated.nativeOnly)) {
+                    node.isEnabled && hasClickAction && (node.isVisibleToUser || hiddenNodeAllowed)) {
                     val parentRect = Rect()
                     node.getBoundsInScreen(parentRect)
-                    val precise = SkipTargetPolicy.preciseParent(self.toTargetBounds(), parentRect.toTargetBounds())
+                    val precise = if (candidate.weak) SkipTargetPolicy.preciseParent(self.toTargetBounds(), parentRect.toTargetBounds())
+                        else canClickSkipParent(candidate.node, node, self.toTargetBounds(), depth)
                     if (precise && node != candidate.node) {
                         val label = SkipRule.buttonLabel(node.text?.toString().orEmpty(), node.contentDescription?.toString().orEmpty())
                         if (node.isEditable || node.isCheckable || node.isScrollable ||
@@ -1537,7 +1609,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
                         val startedUptime = SystemClock.uptimeMillis()
                         if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                             beginSkipVerification(candidate, pkg, gesture = false, windowBounds = windowBounds,
-                                startedAt = startedAt, startedUptime = startedUptime)
+                                startedAt = startedAt, startedUptime = startedUptime, replacementRetries = replacementRetries)
                             return true
                         }
                     }
@@ -1643,9 +1715,10 @@ class AdSkipAccessibilityService : AccessibilityService() {
     /** Read a split countdown only inside the same precise, clickable skip control. */
     private fun skipNodeLabel(node: AccessibilityNodeInfo): String {
         val raw = SkipRule.buttonLabel(node.text?.toString().orEmpty(), node.contentDescription?.toString().orEmpty())
-        val label = if (KnownSplashControls.hasControls(node.packageName?.toString().orEmpty())) {
+        val pkg = node.packageName?.toString().orEmpty()
+        val label = if (KnownSplashControls.hasControls(pkg) || KnownSplashControls.isSdkCountdownLabel(pkg, raw)) {
             val screen = screenSize()
-            KnownSplashControls.normalizeLabel(node.packageName?.toString().orEmpty(), knownSplashActivity(node),
+            KnownSplashControls.normalizeLabel(pkg, knownSplashActivity(node),
                 node.viewIdResourceName, raw, Rect().also(node::getBoundsInScreen).toTargetBounds(), screen.x, screen.y) ?: raw
         } else raw
         if (label.isEmpty() && CainiaoSplashPolicy.isPackage(node.packageName?.toString().orEmpty())) {
@@ -1655,29 +1728,46 @@ class AdSkipAccessibilityService : AccessibilityService() {
                 hasCainiaoAdEvidence(node, requireVisible = false)) return "跳过"
         }
         if (label.isEmpty() && SkipRule.isAdCloseResourceId(node.viewIdResourceName)) return "×"
-        if (SkipRule.match(label) != SkipRule.STRONG || JumpAdRule.isAdSkip(label)) return label
+        if (SkipRule.match(label) != SkipRule.STRONG || JumpAdRule.hasSkipCountdown(label)) return label
         val parent = node.parent ?: return label
         try {
-            val screen = screenSize()
-            val self = Rect().also(node::getBoundsInScreen)
-            val box = Rect().also(parent::getBoundsInScreen)
-            if (parent.packageName != node.packageName || parent.windowId != node.windowId ||
-                !parent.isEnabled || parent.childCount > 6 ||
-                !SkipTargetPolicy.smallTarget(box.toTargetBounds(), screen.x, screen.y) ||
-                !SkipTargetPolicy.preciseParent(self.toTargetBounds(), box.toTargetBounds()) ||
-                !(parent.isClickable || parent.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })) return label
-            for (index in 0 until parent.childCount) {
-                val sibling = parent.getChild(index) ?: continue
-                try {
-                    val bounds = Rect().also(sibling::getBoundsInScreen)
-                    if (sibling != node && sibling.packageName == node.packageName && sibling.windowId == node.windowId &&
-                        sibling.isEnabled && sibling.isVisibleToUser && box.contains(bounds)) {
-                        SkipRule.withCountdown(label, nodeLabel(sibling))?.let { return it }
-                    }
-                } finally { recycleNode(sibling) }
-            }
-            return label
+            return splitCountdownLabel(node, parent, label) ?: label
         } finally { recycleNode(parent) }
+    }
+
+    private fun canClickSkipParent(target: AccessibilityNodeInfo, parent: AccessibilityNodeInfo,
+        bounds: SkipTargetPolicy.Bounds, depth: Int): Boolean {
+        if (SkipTargetPolicy.preciseParent(bounds, Rect().also(parent::getBoundsInScreen).toTargetBounds())) return true
+        if (depth != 1) return false
+        val label = SkipRule.buttonLabel(target.text?.toString().orEmpty(), target.contentDescription?.toString().orEmpty())
+        return splitCountdownLabel(target, parent, label) != null
+    }
+
+    private fun splitCountdownLabel(node: AccessibilityNodeInfo, parent: AccessibilityNodeInfo, label: String): String? {
+        if (JumpAdRule.hasSkipCountdown(label) || SkipRule.match(label) != SkipRule.STRONG ||
+            parent.packageName != node.packageName || parent.windowId != node.windowId ||
+            !parent.isEnabled || parent.childCount !in 2..6 ||
+            !(parent.isClickable || parent.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })) return null
+        val screen = screenSize()
+        val self = Rect().also(node::getBoundsInScreen)
+        val box = Rect().also(parent::getBoundsInScreen)
+        if (!SkipTargetPolicy.smallTarget(box.toTargetBounds(), screen.x, screen.y)) return null
+        val padded = !SkipTargetPolicy.preciseParent(self.toTargetBounds(), box.toTargetBounds())
+        if (padded && (parent.childCount != 2 || !SplashSkipPolicy.fitsPaddedCountdownParent(
+                self.toTargetBounds(), box.toTargetBounds(), screen.x, screen.y))) return null
+        for (index in 0 until parent.childCount) {
+            val sibling = parent.getChild(index) ?: continue
+            try {
+                val bounds = Rect().also(sibling::getBoundsInScreen)
+                if (sibling == node || sibling.packageName != node.packageName || sibling.windowId != node.windowId ||
+                    !sibling.isEnabled || !sibling.isVisibleToUser || !box.contains(bounds)) continue
+                if (padded && (sibling.isClickable || sibling.isEditable || sibling.isCheckable || bounds.width() <= 0 ||
+                        bounds.height() <= 0 || Rect.intersects(bounds, self) ||
+                        sibling.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })) continue
+                SkipRule.withCountdown(label, nodeLabel(sibling))?.let { return it }
+            } finally { recycleNode(sibling) }
+        }
+        return null
     }
 
     private fun nodeLabel(node: AccessibilityNodeInfo): String =
@@ -1922,9 +2012,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
         )
 
         /** 这些包名的事件会污染"前台应用"的判断，直接忽略 */
-        private val IGNORED_PACKAGES = setOf(
-            "android",
-            "com.android.systemui"
-        )
+        private val SHARE_CHOOSER_PACKAGES = setOf("android", "com.android.intentresolver", "com.google.android.intentresolver")
+        private val IGNORED_PACKAGES = SHARE_CHOOSER_PACKAGES + "com.android.systemui"
     }
 }

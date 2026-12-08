@@ -4,6 +4,45 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SplashResumeTrackerTest {
+    @Test fun verifiedShareCanRearmOnlyItsExactOriginOnceEvenAfterTheLaunchScanEnded() {
+        val tracker = tracker()
+        tracker.finishScan("app")
+        assertTrue(SplashResumeTracker.isShareActivity("example.MainActivity\$ShareActivity"))
+        assertFalse(SplashResumeTracker.isShareActivity("example.ShareSettingsActivity"))
+        tracker.onShareWindow(1_000, 20)
+        tracker.enter("app", "ShareActivity", 20, 1_001)
+        assertFalse(tracker.canReconcile("app", 20, 1_100))
+        assertTrue(tracker.canReconcile("app", 10, 1_100))
+        val returned = tracker.enter("app", "Main", 10, 1_101)
+        assertEquals(SplashResumeTracker.Entry.SHARE_RETURN, returned)
+        assertTrue(tracker.allowsScan(returned))
+        assertEquals(SplashResumeTracker.Entry.NONE, tracker.enter("app", "Main", 10, 1_102))
+    }
+
+    @Test fun expiredShareOrNavigationAwayCannotRearm() {
+        val expired = tracker()
+        expired.finishScan("app")
+        expired.onShareWindow(1_000, 20)
+        expired.enter("app", "ShareActivity", 20, 1_001)
+        assertFalse(expired.allowsScan(expired.enter("app", "Main", 10, 61_001)))
+
+        val diverted = tracker()
+        diverted.finishScan("app")
+        diverted.onShareWindow(1_000, 20)
+        diverted.enter("app", "ShareActivity", 20, 1_001)
+        diverted.enter("app", "Details", 30, 2_000)
+        assertFalse(diverted.allowsScan(diverted.enter("app", "Main", 10, 3_000)))
+    }
+
+    @Test fun earlierActiveRootChangeDoesNotHideTheVerifiedShareOrigin() {
+        val tracker = tracker()
+        tracker.finishScan("app")
+        tracker.enter("app", null, 20, 1_000)
+        tracker.onShareWindow(1_001, 20, originWindow = 10, originActivity = "Main")
+        tracker.enter("app", "ShareActivity", 20, 1_002)
+        assertEquals(SplashResumeTracker.Entry.SHARE_RETURN, tracker.enter("app", "Main", 10, 1_100))
+    }
+
     @Test fun openingAndBackingOutOfDetailsCannotRearmAFinishedScan() {
         val tracker = tracker()
         tracker.finishScan("app")
