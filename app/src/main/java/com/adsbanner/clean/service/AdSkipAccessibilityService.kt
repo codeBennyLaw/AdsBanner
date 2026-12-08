@@ -818,9 +818,11 @@ class AdSkipAccessibilityService : AccessibilityService() {
                     recycleNode(node)
                     pendingSkip = pending.copy(candidate = pending.candidate.copy(node = replacement), absentAt = null,
                         retryReplacement = retry)
-                    handler.removeCallbacks(verifySkip)
-                    handler.postDelayed(verifySkip, (SkipRetryPolicy.REPLACEMENT_DELAY_MS - elapsed).coerceIn(40L, 100L))
-                    return
+                    if (retry) {
+                        handler.removeCallbacks(verifySkip)
+                        handler.postDelayed(verifySkip, (SkipRetryPolicy.REPLACEMENT_DELAY_MS - elapsed).coerceIn(40L, 100L))
+                        return
+                    }
                 } else {
                     confirmPendingDisappearance()
                     return
