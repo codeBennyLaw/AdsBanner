@@ -825,7 +825,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
                     return
                 }
             } else if (pending.absentAt != null) pendingSkip = pending.copy(absentAt = null)
-            if (retryRebuiltClose(elapsed, allowFallback)) return
+            if (root.windowId == pending.windowId && retryRebuiltClose(elapsed, allowFallback)) return
             if (SplashSkipConfirmationPolicy.awaitWindowResult(elapsed, root.windowId == pending.windowId)) {
                 handler.removeCallbacks(verifySkip)
                 handler.postDelayed(verifySkip, 100L)
@@ -1329,6 +1329,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
             !splashSession.pending(SystemClock.elapsedRealtime(), Prefs.splashWindowMs)) return null
         if (!candidate.node.refresh() || candidate.node.packageName?.toString() != pkg ||
             !candidate.node.isEnabled || candidate.node.isEditable) return null
+        if (candidate.weak && (covered || applicationCovered(candidate.node.windowId))) return null
         val statusBarTarget = isStatusBarTarget(candidate.node)
         if (!covered && !candidate.node.isVisibleToUser && !statusBarTarget) return null
         val self = Rect().also(candidate.node::getBoundsInScreen)
@@ -1571,6 +1572,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
             if (!splashCountdown.canAttempt(candidate.node.windowId, key)) candidate.gestureAllowed = false
         }
         if (validated.coordinateOnly) return false
+        val hiddenNodeAllowed = covered || (validated.nativeOnly && isStatusBarTarget(candidate.node))
 
         // 优先点节点自身。向上找可点击父节点时，必须确认父节点没有明显放大成容器，
         // 否则会点到容器中心 —— 广告层里「×」和「⋮」常挂在同一个可点击容器下，就会点偏。
@@ -1582,7 +1584,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
                     it.id == AccessibilityNodeInfo.ACTION_CLICK
                 }
                 if (node.packageName?.toString() == pkg && node.windowId == candidate.node.windowId &&
-                    node.isEnabled && hasClickAction && (node.isVisibleToUser || covered || validated.nativeOnly)) {
+                    node.isEnabled && hasClickAction && (node.isVisibleToUser || hiddenNodeAllowed)) {
                     val parentRect = Rect()
                     node.getBoundsInScreen(parentRect)
                     val precise = if (candidate.weak) SkipTargetPolicy.preciseParent(self.toTargetBounds(), parentRect.toTargetBounds())
