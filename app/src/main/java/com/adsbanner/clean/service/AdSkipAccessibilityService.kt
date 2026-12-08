@@ -234,6 +234,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
                 (KnownSplashControls.hasControls(pkg) || CainiaoSplashPolicy.isPackage(pkg)) && pendingSkip == null) {
                 splashSession.restrictToKnownControls()
                 scheduleSplashScan(0L)
+            } else if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED && pendingSkip == null && retainLayoutScroll(event, pkg)) {
+                scheduleSplashScan(0L)
             } else {
                 val keepResult = canFinishPendingAfterInteraction(event)
                 val waitForReplacement = !keepResult && pendingSkip?.let { pending ->
@@ -488,6 +490,15 @@ class AdSkipAccessibilityService : AccessibilityService() {
         getSystemService(android.os.PowerManager::class.java)?.isInteractive != false &&
             getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true
 
+    private fun retainLayoutScroll(event: AccessibilityEvent, pkg: String): Boolean {
+        val source = event.source ?: return false
+        try {
+            if (source.packageName?.toString() != pkg || source.windowId != event.windowId ||
+                !hasSafeAdEvidenceHierarchy(source)) return false
+            return splashSession.retainAfterLayoutScroll(SystemClock.elapsedRealtime(), event.windowId)
+        } finally { recycleNode(source) }
+    }
+
     private fun stopSplashScan(preservePendingResult: Boolean = false, diagnosticReason: SplashScanEndReason? = null) {
         val keepResult = preservePendingResult && pendingSkip != null
         if (BuildConfig.DEBUG && !keepResult) (splashSession.packageName ?: pendingSkip?.pkg)?.let { SplashDiagnostics.end(it, diagnosticReason) }
@@ -687,7 +698,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
         }
 
         // Custom rules keep priority, but an inactive/unmatched rule must not force a full tree walk.
-        if (!splashSession.resumed && activeRules.any { it.appliesTo(pkg, foregroundActivity, splashSession.age(now)) }) {
+        if (!splashSession.resumed && splashSession.layoutScrollWindowId == null &&
+            activeRules.any { it.appliesTo(pkg, foregroundActivity, splashSession.age(now)) }) {
             val exact = findCandidates(pkg, false, covered, active, screenWindows, localOnly = true)
             if (exact.isNotEmpty()) {
                 actOnCandidates(exact, pkg, covered)
@@ -1318,7 +1330,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
             coordinateOnly = action == SkipAction.COORDINATE_ONLY
             if (candidate.node.isVisibleToUser) jumpGuard.onAdCandidate(pkg, label)
         }
-        return ValidatedTarget(self, statusBarTarget, coordinateOnly)
+        return ValidatedTarget(self, statusBarTarget || splashSession.layoutScrollWindowId != null, coordinateOnly)
     }
 
     /** Shared with jump protection so ordinary ad-related text cannot authorize an automatic return either. */
@@ -1346,6 +1358,12 @@ class AdSkipAccessibilityService : AccessibilityService() {
         // A text pair supplies ad proof, not permission to borrow a scrolling ancestor's action.
         val action = skipActionOf(node, context.id != null || dedicatedPage)
         if (action == SkipAction.UNSAFE) return null
+        val layoutWindow = splashSession.layoutScrollWindowId
+        if (layoutWindow != null) {
+            if (covered || node.windowId != layoutWindow || action != SkipAction.DIRECT ||
+                !SplashSkipPolicy.compactUpperRight(target.toTargetBounds(), screen.x, screen.y)) return null
+            if (!trustedControl && JumpAdRule.skipCountdownSeconds(label)?.let { it in 1..10 } != true) return null
+        }
         if (action == SkipAction.DIRECT) {
             if (trustedControl || SplashSkipPolicy.hasEvidence(label, node.viewIdResourceName, nearbyAd = false) ||
                 SplashSkipPolicy.hasEvidence(label, node.viewIdResourceName,

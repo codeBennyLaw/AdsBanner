@@ -13,6 +13,8 @@ internal class SplashScanSession {
     private var coveredMs = 0L
     private var targetSeen = false
     private var interacted = false
+    var layoutScrollWindowId: Int? = null
+        private set
 
     val covered: Boolean get() = coveredAt != null
 
@@ -33,6 +35,7 @@ internal class SplashScanSession {
         coveredMs = 0L
         targetSeen = false
         interacted = false
+        layoutScrollWindowId = null
     }
 
     fun updateCoverage(now: Long, isCovered: Boolean) {
@@ -49,13 +52,25 @@ internal class SplashScanSession {
         (coveredAt?.let { now - it } ?: 0L)).coerceAtLeast(0L)
 
     fun pending(now: Long, windowMs: Long): Boolean = packageName != null && (!interacted || knownControlsOnly) &&
-        age(now) <= windowMs && now - startedAt <= windowMs + 30_000L
+        age(now) <= windowMs && now - startedAt <= windowMs + 30_000L &&
+        (layoutScrollWindowId == null || now - startedAt <= EARLY_LAYOUT_MS)
 
     // 通知栏可能盖住广告直到它自行消失，恢复时不能把正常页面的「关闭」当作开屏按钮。
-    fun allowWeak(now: Long): Boolean = packageName != null && !interacted && !resumed && !covered && now - startedAt <= 3_000L
+    fun allowWeak(now: Long): Boolean = packageName != null && !interacted && layoutScrollWindowId == null &&
+        !resumed && !covered && now - startedAt <= 3_000L
 
     /** An independently confirmed ad cross can appear later; it still belongs to the original cold launch. */
-    fun allowAdClose(now: Long, windowMs: Long): Boolean = pending(now, windowMs) && !resumed && !covered && !interacted
+    fun allowAdClose(now: Long, windowMs: Long): Boolean = pending(now, windowMs) && !resumed && !covered &&
+        !interacted && layoutScrollWindowId == null
+
+    /** A layout-only scroll report can retain a short native-button check in its original window. */
+    fun retainAfterLayoutScroll(now: Long, windowId: Int): Boolean {
+        if (packageName == null || resumed || interacted || covered || windowId < 0 ||
+            now - startedAt !in 0L..EARLY_LAYOUT_MS ||
+            layoutScrollWindowId?.let { it != windowId } == true) return false
+        layoutScrollWindowId = windowId
+        return true
+    }
 
     fun onUserInteraction() { if (packageName != null) { interacted = true; knownControlsOnly = false } }
 
@@ -68,4 +83,8 @@ internal class SplashScanSession {
 
     // 启动事件可能先于活动窗口更新到达，此时旧应用仍在前台，不能立即丢掉新应用的检测。
     fun awaitingTarget(now: Long): Boolean = packageName != null && !targetSeen && now - startedAt <= 15_000L
+
+    private companion object {
+        const val EARLY_LAYOUT_MS = 2_000L
+    }
 }
