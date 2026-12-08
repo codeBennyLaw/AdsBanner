@@ -92,4 +92,15 @@ class KnownSplashControlsTest {
         assertFalse(KnownSplashControls.matches(market, main, id, "跳过 1", button, 1000, 2000))
         assertNull(KnownSplashControls.normalizeLabel(market, main, id, "", corner.copy(left = 510), 1000, 2000))
     }
+
+    @Test fun kugouAdSdkControlNeedsTheVerifiedSplashPageAndCompactBounds() {
+        val app = "com.kugou.android"
+        val splash = "$app.app.splash.SplashActivity"
+        val corner = SkipTargetPolicy.Bounds(918, 191, 1157, 310)
+        assertTrue(KnownSplashControls.matches(app, splash, null, "跳过", corner, 1200, 2640))
+        assertEquals("跳过", KnownSplashControls.normalizeLabel(app, splash, null, "GdtCountDownView", corner, 1200, 2640))
+        assertNull(KnownSplashControls.normalizeLabel(app, "$app.MainActivity", null, "GdtCountDownView", corner, 1200, 2640))
+        assertNull(KnownSplashControls.normalizeLabel(app, splash, null, "createSkipView", corner, 1200, 2640))
+        assertNull(KnownSplashControls.normalizeLabel(app, splash, null, "GdtCountDownView", corner.copy(left = 400), 1200, 2640))
+    }
 }

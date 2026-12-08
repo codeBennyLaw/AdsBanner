@@ -5,6 +5,7 @@ internal object KnownSplashControls {
     private val biliPackages = setOf("tv.danmaku.bili", "tv.danmaku.bilibilihd")
     private const val HONOR_MARKET = "com.hihonor.appmarket"
     private const val HONOR_MARKET_MAIN = "$HONOR_MARKET.module.main.MainActivity"
+    private const val KUGOU = "com.kugou.android"
     private val honorMarketIds = listOf("$HONOR_MARKET:id/btn_skip", "$HONOR_MARKET:id/tv_operation_skip")
     private val timerOnly = Regex("^[0-9]{1,2}\\s*[sS秒]?$")
 
@@ -30,6 +31,9 @@ internal object KnownSplashControls {
 
     fun normalizeLabel(pkg: String, activity: String, id: String?, raw: String,
         bounds: SkipTargetPolicy.Bounds, width: Int, height: Int): String? {
+        if (isSdkCountdownLabel(pkg, raw)) return "跳过".takeIf {
+            isDedicatedActivity(pkg, activity) && SplashSkipPolicy.compactUpperRight(bounds, width, height)
+        }
         if (!isControlId(pkg, id) || !allowsControlActivity(pkg, activity) ||
             (pkg == HONOR_MARKET && !isHonorMarketCorner(bounds, width, height))) return null
         val label = SkipRule.normalizedLabel(raw)
@@ -42,10 +46,13 @@ internal object KnownSplashControls {
 
     fun isDedicatedActivity(pkg: String, activity: String): Boolean = when {
         pkg == "com.chaoxing.mobile" -> activity == "com.chaoxing.mobile.activity.SplashActivity"
+        pkg == KUGOU -> activity == "$KUGOU.app.splash.SplashActivity"
         pkg in biliPackages -> activity.startsWith("tv.danmaku.bili.ui.splash.ad.") ||
             activity.startsWith("tv.danmaku.bilibilihd.ui.splash.ad.")
         else -> false
     }
+
+    fun isSdkCountdownLabel(pkg: String, raw: String): Boolean = pkg == KUGOU && raw == "GdtCountDownView"
 
     fun matches(pkg: String, activity: String, id: String?, label: String,
         bounds: SkipTargetPolicy.Bounds, width: Int, height: Int): Boolean {

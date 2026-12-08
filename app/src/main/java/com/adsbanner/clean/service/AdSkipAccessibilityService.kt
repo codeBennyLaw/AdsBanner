@@ -1710,9 +1710,10 @@ class AdSkipAccessibilityService : AccessibilityService() {
     /** Read a split countdown only inside the same precise, clickable skip control. */
     private fun skipNodeLabel(node: AccessibilityNodeInfo): String {
         val raw = SkipRule.buttonLabel(node.text?.toString().orEmpty(), node.contentDescription?.toString().orEmpty())
-        val label = if (KnownSplashControls.hasControls(node.packageName?.toString().orEmpty())) {
+        val pkg = node.packageName?.toString().orEmpty()
+        val label = if (KnownSplashControls.hasControls(pkg) || KnownSplashControls.isSdkCountdownLabel(pkg, raw)) {
             val screen = screenSize()
-            KnownSplashControls.normalizeLabel(node.packageName?.toString().orEmpty(), knownSplashActivity(node),
+            KnownSplashControls.normalizeLabel(pkg, knownSplashActivity(node),
                 node.viewIdResourceName, raw, Rect().also(node::getBoundsInScreen).toTargetBounds(), screen.x, screen.y) ?: raw
         } else raw
         if (label.isEmpty() && CainiaoSplashPolicy.isPackage(node.packageName?.toString().orEmpty())) {
