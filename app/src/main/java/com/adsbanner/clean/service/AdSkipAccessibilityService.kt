@@ -261,6 +261,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             event.className?.toString()?.let { it.endsWith(".ChooserActivity") || it.endsWith(".ResolverActivity") } == true) {
             splashResume.onTransientWindow()
+            if (pkg in SHARE_CHOOSER_PACKAGES) splashResume.onShareWindow(SystemClock.elapsedRealtime())
             stopSplashScan()
             return
         }
@@ -380,6 +381,10 @@ class AdSkipAccessibilityService : AccessibilityService() {
             coordinateWindowId = windowId
             coordinateReadyAt = now + 350L
         }
+        if (pkg == prev && declared && page != foregroundActivity && SplashResumeTracker.isShareActivity(page)) {
+            splashResume.onShareWindow(now, windowId.takeIf { it >= 0 })
+            stopSplashScan()
+        }
         val entry = if (pkg != prev || declared || fromActiveWindow) {
             splashResume.enter(pkg, page.takeIf { declared }, windowId.takeIf { it >= 0 }, now)
         } else {
@@ -409,7 +414,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
         if (pkg != prev || (canStartScan && !earlyLaunch && !awaitingResult)) {
             stopSplashScan()
             if (canStartScan && Prefs.skipSplash && ProtectionStore.allows(pkg) && embeddedPagePackage != pkg && !AppInfoHelper.isHomeOrSystem(this, pkg)) {
-                splashSession.start(pkg, now, resumed = entry != SplashResumeTracker.Entry.LAUNCH, knownControlsOnly = mainReturn)
+                splashSession.start(pkg, now, resumed = entry != SplashResumeTracker.Entry.LAUNCH,
+                    knownControlsOnly = mainReturn, sharingReturn = entry == SplashResumeTracker.Entry.SHARE_RETURN)
                 if (BuildConfig.DEBUG) {
                     SplashDiagnostics.start(this, pkg)
                     cainiaoTraceNextAt = 0L
@@ -1362,7 +1368,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
             coordinateOnly = action == SkipAction.COORDINATE_ONLY
             if (candidate.node.isVisibleToUser) jumpGuard.onAdCandidate(pkg, label)
         }
-        return ValidatedTarget(self, statusBarTarget || splashSession.layoutScrollWindowId != null, coordinateOnly)
+        return ValidatedTarget(self, statusBarTarget || splashSession.layoutScrollWindowId != null || splashSession.sharingReturn, coordinateOnly)
     }
 
     /** Shared with jump protection so ordinary ad-related text cannot authorize an automatic return either. */
@@ -1395,6 +1401,12 @@ class AdSkipAccessibilityService : AccessibilityService() {
             if (covered || node.windowId != layoutWindow || action != SkipAction.DIRECT ||
                 !SplashSkipPolicy.compactUpperRight(target.toTargetBounds(), screen.x, screen.y)) return null
             if (!trustedControl && JumpAdRule.skipCountdownSeconds(label)?.let { it in 1..10 } != true) return null
+        }
+        if (splashSession.sharingReturn) {
+            if (covered || action != SkipAction.DIRECT ||
+                !SplashSkipPolicy.compactUpperRight(target.toTargetBounds(), screen.x, screen.y)) return null
+            if (!trustedControl && (!JumpAdRule.hasSkipCountdown(label) ||
+                    !hasLiveAdMarker(pkg, node.windowId, false, target, treeEvidence = treeEvidence))) return null
         }
         if (action == SkipAction.DIRECT) {
             if (trustedControl || SplashSkipPolicy.hasEvidence(label, node.viewIdResourceName, nearbyAd = false) ||
@@ -1976,6 +1988,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
         )
 
         /** 这些包名的事件会污染"前台应用"的判断，直接忽略 */
+        private val SHARE_CHOOSER_PACKAGES = setOf("android", "com.android.intentresolver", "com.google.android.intentresolver")
         private val IGNORED_PACKAGES = setOf(
             "android",
             "com.android.systemui"
