@@ -83,12 +83,13 @@
         <item name="android:minHeight">64dp</item>
     </style>
 
-    <style name="Setting.Section" parent="Text.Section">
+    <style name="Setting.Section.Base" parent="Text.Section">
         <item name="android:layout_marginStart">4dp</item>
         <item name="android:layout_marginTop">20dp</item>
         <item name="android:layout_marginBottom">8dp</item>
-        <item name="android:accessibilityHeading">true</item>
     </style>
+
+    <style name="Setting.Section" parent="Setting.Section.Base" />
 
     <style name="Page.Toolbar" parent="">
         <item name="android:orientation">horizontal</item>
