@@ -8,6 +8,23 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 
 class ReleaseCatalogTest {
+    @Test fun interruptedChecksDoNotRequestTheAlternateSource() {
+        val requests = mutableListOf<String>()
+        val http = ReleaseHttp({ url ->
+            requests += url.host
+            Thread.currentThread().interrupt()
+            throw IOException("请求已中断")
+        })
+        try {
+            assertThrows(java.io.InterruptedIOException::class.java) {
+                ReleaseCatalog(http).check("3.2.5", ReleaseSource.GITEE)
+            }
+            assertEquals(listOf("gitee.com"), requests)
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
     @Test fun networkCountryTakesPriorityOverCarrierAndTimeZone() {
         assertEquals(ReleaseSource.GITEE, UpdateNetwork.sourceFor("CN", "us", "America/Los_Angeles"))
         assertEquals(ReleaseSource.GITHUB, UpdateNetwork.sourceFor("DE", "cn", "Asia/Shanghai"))

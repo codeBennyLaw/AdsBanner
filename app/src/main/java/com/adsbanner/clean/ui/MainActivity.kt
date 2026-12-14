@@ -63,8 +63,10 @@ class MainActivity : AppCompatActivity() {
     private var releaseNotesDialog: Dialog? = null
     private var installPermissionDialog: Dialog? = null
     private var pendingInstallToken: String? = null
+    private val updateWorker = UiWorker()
     private val protectionChanged: () -> Unit = { if (!isFinishing && !isDestroyed) refresh() }
     private val updateChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshUpdateButton() }
+    private val statsChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
     private val installPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val token = pendingInstallToken
         pendingInstallToken = null
@@ -101,6 +103,7 @@ class MainActivity : AppCompatActivity() {
         ApkInstaller.pendingPreferences(this).registerOnSharedPreferenceChangeListener(updateChanged)
         refreshUpdateButton()
         ProtectionStore.addPolicyListener(protectionChanged)
+        StatsStore.addChangeListener(statsChanged)
         refresh()
         restoreLandscapeLayout()
     }
@@ -122,6 +125,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        StatsStore.removeChangeListener(statsChanged)
         ProtectionStore.removePolicyListener(protectionChanged)
         ApkInstaller.pendingPreferences(this).unregisterOnSharedPreferenceChangeListener(updateChanged)
         super.onPause()
@@ -170,6 +174,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        updateWorker.close()
         releaseNotesDialog?.dismiss()
         releaseNotesDialog = null
         installPermissionDialog?.dismiss()
@@ -192,25 +197,19 @@ class MainActivity : AppCompatActivity() {
         btnCheckUpdate.isEnabled = false
         btnCheckUpdate.text = "检查中…"
 
-        val current = runCatching {
-            packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrNull() ?: "1.0.0"
-
-        Thread {
-            val result = ReleaseUpdates.check(applicationContext, current)
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                btnCheckUpdate.isEnabled = true
-                refreshUpdateButton()
-                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@runOnUiThread
-                if (UpdateDownloadService.isDownloading) { toast("正在下载更新，进度见通知栏"); return@runOnUiThread }
+        updateWorker.submit({ ReleaseUpdates.check(applicationContext, BuildConfig.VERSION_NAME) }) { outcome ->
+            btnCheckUpdate.isEnabled = true
+            refreshUpdateButton()
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@submit
+            outcome.onSuccess { result ->
+                if (UpdateDownloadService.isDownloading) { toast("正在下载更新，进度见通知栏"); return@onSuccess }
                 when (result) {
                     is ReleaseCatalog.Result.New -> showUpdateDialog(result)
                     ReleaseCatalog.Result.Current -> toast("当前已是最新版本")
                     is ReleaseCatalog.Result.Failed -> toast("检查失败：${result.reason}")
                 }
-            }
-        }.start()
+            }.onFailure { toast("检查失败：${it.message}") }
+        }
     }
 
     private fun showUpdateDialog(info: ReleaseCatalog.Result.New) {
