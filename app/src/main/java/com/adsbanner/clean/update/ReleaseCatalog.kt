@@ -24,11 +24,13 @@ internal class ReleaseCatalog(private val http: ReleaseHttp) {
     private val latest = ConcurrentHashMap<ReleaseSource, Cached>()
 
     fun check(currentVersion: String, preferred: ReleaseSource): Result {
+        val cancellation = ReleaseHttp.Cancellation()
         var sawCurrent = false
         var olderSources = 0
         var failure: Exception? = null
         var unavailableUpdate: Exception? = null
         for (source in listOf(preferred, preferred.other)) {
+            cancellation.check()
             try {
                 val cached = latest[source]
                 val response = http.text("${source.api}/releases/latest", cached?.etag, retry = false, timeoutMillis = 5_000)
@@ -49,6 +51,7 @@ internal class ReleaseCatalog(private val http: ReleaseHttp) {
                     olderSources++
                 }
             } catch (error: Exception) {
+                cancellation.check()
                 if (failure == null || (failure is ReleaseHttp.Failure && failure.status == 404)) failure = error
             }
         }

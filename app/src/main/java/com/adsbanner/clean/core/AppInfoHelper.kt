@@ -70,7 +70,7 @@ object AppInfoHelper {
             @Suppress("DEPRECATION")
             pm.getApplicationInfo(pkg, 0)
         }
-    } catch (t: Throwable) {
+    } catch (_: PackageManager.NameNotFoundException) {
         null
     }
 

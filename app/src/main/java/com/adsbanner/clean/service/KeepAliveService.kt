@@ -127,9 +127,9 @@ class KeepAliveService : Service() {
             displayedCount = count
             displayedPaused = paused
             foregroundReady = true
-        } catch (t: Throwable) {
-            // Android 12+ 后台启动前台服务可能被系统拒绝，这里静默降级
-            Log.w(TAG, "startForeground 失败: ${t.message}")
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "startForeground 失败", error)
+            stopSelf()
         }
     }
 
