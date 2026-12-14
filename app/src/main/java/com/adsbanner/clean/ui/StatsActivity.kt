@@ -1,6 +1,11 @@
 package com.adsbanner.clean.ui
 
 import android.animation.ValueAnimator
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.text.Layout
 import android.view.View
@@ -9,6 +14,7 @@ import android.widget.TextView
 import android.widget.RadioButton
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.TooltipCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -80,6 +86,31 @@ class StatsActivity : AppCompatActivity() {
     private var viewSwitchPending = false
     private var typeMenu: OriginDialog? = null
     private var sortMenu: OriginDialog? = null
+    private val refreshStats = Runnable {
+        invalidateRows()
+        if (heatmapVisible) renderHeatmap() else render()
+    }
+    private val statsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        scheduleRefresh()
+    }
+    private val dateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) = scheduleRefresh()
+    }
+
+    private fun scheduleRefresh() {
+        list.removeCallbacks(refreshStats)
+        list.postDelayed(refreshStats, 150L)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        StatsStore.addChangeListener(statsListener)
+        ContextCompat.registerReceiver(this, dateReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -478,6 +509,9 @@ class StatsActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        StatsStore.removeChangeListener(statsListener)
+        unregisterReceiver(dateReceiver)
+        list.removeCallbacks(refreshStats)
         rowMotion.enabled = false
         super.onStop()
     }
