@@ -1,38 +1,26 @@
 package com.adsbanner.clean.ui
 
 import android.content.Context
-import android.os.Build
-import android.util.DisplayMetrics
-import android.view.WindowManager
-import kotlin.math.min
+import android.content.res.Configuration
 
 object TabletLayout {
     private const val TABLET_MIN_WIDTH_DP = 600
 
     fun isTablet(context: Context): Boolean {
-        if (context.resources.configuration.smallestScreenWidthDp >= TABLET_MIN_WIDTH_DP) {
-            return true
-        }
-        val metrics = DisplayMetrics()
-        display(context)?.getRealMetrics(metrics)
-        if (metrics.widthPixels > 0 && metrics.heightPixels > 0 && metrics.density > 0f) {
-            return min(metrics.widthPixels, metrics.heightPixels) / metrics.density >= TABLET_MIN_WIDTH_DP
-        }
-        return false
+        return isTabletWidth(context.resources.configuration.smallestScreenWidthDp)
     }
 
-    fun isLandscapeTablet(context: Context): Boolean =
-        isTablet(context) && display(context)?.let { display ->
-            val metrics = DisplayMetrics()
-            display.getRealMetrics(metrics)
-            metrics.widthPixels > metrics.heightPixels
-        } == true
-
-    @Suppress("DEPRECATION")
-    private fun display(context: Context) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        context.display
-    } else {
-        context.getSystemService(WindowManager::class.java).defaultDisplay
+    fun isLandscapeTablet(context: Context): Boolean {
+        val configuration = context.resources.configuration
+        return isLandscapeTablet(
+            configuration.smallestScreenWidthDp,
+            configuration.screenWidthDp,
+            configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        )
     }
 
+    internal fun isTabletWidth(smallestWidthDp: Int): Boolean = smallestWidthDp >= TABLET_MIN_WIDTH_DP
+
+    internal fun isLandscapeTablet(smallestWidthDp: Int, windowWidthDp: Int, landscape: Boolean): Boolean =
+        isTabletWidth(smallestWidthDp) && landscape && windowWidthDp >= TABLET_MIN_WIDTH_DP
 }

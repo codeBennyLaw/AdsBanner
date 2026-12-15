@@ -79,9 +79,30 @@ object Motion {
     /** Back progress previews the home page, then the container returns to its entry card. */
     fun preparePage(activity: AppCompatActivity, name: String, sourceColor: Int, restored: Boolean = false) {
         if (TabletLayout.isLandscapeTablet(activity)) {
+            val content = activity.findViewById<View>(android.R.id.content)
+            var backDirection = 1f
             activity.findViewById<View>(R.id.btnBack).setOnClickListener { finishTabletPage(activity) }
             activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() = finishTabletPage(activity)
+                override fun handleOnBackStarted(backEvent: BackEventCompat) {
+                    backDirection = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                    content.animate().cancel()
+                    content.translationX = 0f
+                    content.alpha = 1f
+                }
+
+                override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+                    content.translationX = backDirection * content.width * 0.12f * backEvent.progress
+                    content.alpha = 1f - 0.08f * backEvent.progress
+                }
+
+                override fun handleOnBackCancelled() {
+                    content.animate().translationX(0f).alpha(1f).setDuration(180L).start()
+                }
+
+                override fun handleOnBackPressed() {
+                    content.animate().cancel()
+                    finishTabletPage(activity)
+                }
             })
             return
         }
