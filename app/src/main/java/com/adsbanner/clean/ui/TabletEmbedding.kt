@@ -14,7 +14,7 @@ object TabletEmbedding {
     private var registered = false
 
     fun register(context: Context) {
-        if (registered || !TabletLayout.isTablet(context)) return
+        if (registered) return
 
         val main = ComponentName(context, MainActivity::class.java)
         val protection = ComponentName(context, ProtectionActivity::class.java)
