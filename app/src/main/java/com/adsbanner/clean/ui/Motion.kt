@@ -14,7 +14,6 @@ import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.PathInterpolator
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.BackEventCompat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.doOnPreDraw
@@ -76,42 +75,13 @@ object Motion {
         activity.startActivity(intent, options.toBundle())
     }
 
-    /** Back progress previews the home page, then the container returns to its entry card. */
+    /** Keep Android in charge of predictive-back gestures on supported API levels. */
     fun preparePage(activity: AppCompatActivity, name: String, sourceColor: Int, restored: Boolean = false) {
         if (TabletLayout.isLandscapeTablet(activity)) {
             activity.findViewById<View>(R.id.btnBack).setOnClickListener { finishTabletPage(activity) }
-            if (PredictiveBackPolicy.useAppBackCallback(activity)) {
-                val content = activity.findViewById<View>(android.R.id.content)
-                var backDirection = 1f
-                var backPreviewEnabled = false
+            if (PredictiveBackPolicy.useLegacyAppBackCallback()) {
                 activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
-                    override fun handleOnBackStarted(backEvent: BackEventCompat) {
-                        backDirection = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
-                        backPreviewEnabled = pageAnimationsEnabled(activity)
-                        content.animate().cancel()
-                        content.translationX = 0f
-                        content.alpha = 1f
-                    }
-
-                    override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-                        if (!backPreviewEnabled) return
-                        content.translationX = backDirection * content.width * 0.12f * backEvent.progress
-                        content.alpha = 1f - 0.08f * backEvent.progress
-                    }
-
-                    override fun handleOnBackCancelled() {
-                        if (backPreviewEnabled) {
-                            content.animate().translationX(0f).alpha(1f).setDuration(180L).start()
-                        } else {
-                            content.translationX = 0f
-                            content.alpha = 1f
-                        }
-                    }
-
-                    override fun handleOnBackPressed() {
-                        content.animate().cancel()
-                        finishTabletPage(activity)
-                    }
+                    override fun handleOnBackPressed() = finishTabletPage(activity)
                 })
             }
             return
@@ -196,17 +166,8 @@ object Motion {
             }
         }
         activity.findViewById<View>(R.id.btnBack).setOnClickListener { returnToOrigin() }
-        if (PredictiveBackPolicy.useAppBackCallback(activity)) {
+        if (PredictiveBackPolicy.useLegacyAppBackCallback()) {
             activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
-                override fun handleOnBackStarted(backEvent: BackEventCompat) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) originMotion?.startBack(backEvent)
-                }
-                override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) originMotion?.progressBack(backEvent)
-                }
-                override fun handleOnBackCancelled() {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) originMotion?.cancelBack()
-                }
                 override fun handleOnBackPressed() = returnToOrigin()
             })
         }
