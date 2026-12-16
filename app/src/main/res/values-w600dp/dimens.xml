@@ -1,3 +1,8 @@
 <resources>
-    <dimen name="page_gutter">28dp</dimen>
+    <dimen name="page_gutter">32dp</dimen>
+    <dimen name="page_inset_bottom">32dp</dimen>
+    <dimen name="home_max_width">1280dp</dimen>
+    <dimen name="detail_max_width">840dp</dimen>
+    <dimen name="page_columns_min_width">720dp</dimen>
+    <dimen name="page_column_gap">24dp</dimen>
 </resources>

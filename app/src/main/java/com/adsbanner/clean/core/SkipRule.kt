@@ -30,6 +30,9 @@ object SkipRule {
     private val strongPatterns = listOf(
         // 跳过 / 跳过广告 / 跳过5 / 跳过 5s / 跳过广告5秒
         Regex("^跳过\\s*(广告)?\\s*[0-9]{0,2}\\s*[sS秒]?$"),
+        // 跳过广告（5秒）/ 跳过广告 · 5s
+        Regex("^跳过\\s*广告\\s*[（(]\\s*[0-9]{1,2}\\s*[sS秒]?\\s*[）)]$"),
+        Regex("^跳过\\s*广告\\s*[|｜丨/·•]\\s*[0-9]{1,2}\\s*[sS秒]?$"),
         // 2跳过 / 2s｜跳过 / 5秒 · 跳过广告
         Regex("^[0-9]{1,2}\\s*[sS秒]?\\s*[|｜丨/·•]?\\s*跳过(广告)?$"),
         // 跳过丨5 / 跳过|5 / 跳过 · 5
@@ -41,11 +44,24 @@ object SkipRule {
         Regex("^(点击|轻点)\\s*跳过(广告)?\\s*([0-9]{1,2}\\s*[sS秒]?)?$"),
         // 关闭广告 / 关闭开屏广告（本质仍是广告专属按钮）
         Regex("^关闭(开屏)?广告$"),
+        Regex("^(dismiss|close)\\s+ad$", RegexOption.IGNORE_CASE),
         // skip / skip ad / 5 skip / Skip (5s) / Skip | 5
         Regex("^skip(\\s*ad)?$", RegexOption.IGNORE_CASE),
         Regex("^[0-9]{1,2}\\s*s?\\s*[|｜丨/·•]?\\s*skip(\\s*ad)?$", RegexOption.IGNORE_CASE),
         Regex("^skip(\\s*ad)?\\s*[|｜丨/·•]?\\s*[0-9]{1,2}\\s*s?$", RegexOption.IGNORE_CASE),
-        Regex("^skip(\\s*ad)?\\s*[（(]\\s*[0-9]{1,2}\\s*s?\\s*[）)]$", RegexOption.IGNORE_CASE)
+        Regex("^skip(\\s*ad)?\\s*[（(]\\s*[0-9]{1,2}\\s*s?\\s*[）)]$", RegexOption.IGNORE_CASE),
+        Regex("^広告をスキップ$"),
+        Regex("^広告を飛ばす$"),
+        Regex("^광고\\s*건너뛰기$"),
+        Regex("^광고\\s*넘기기$"),
+        Regex("^saltar\\s+anuncio$", RegexOption.IGNORE_CASE),
+        Regex("^omitir\\s+(el\\s+)?anuncio$", RegexOption.IGNORE_CASE),
+        Regex("^passer\\s+la\\s+pub$", RegexOption.IGNORE_CASE),
+        Regex("^anzeige\\s+überspringen$", RegexOption.IGNORE_CASE),
+        Regex("^pular\\s+anúncio$", RegexOption.IGNORE_CASE),
+        Regex("^bỏ\\s+qua\\s+quảng\\s+cáo$", RegexOption.IGNORE_CASE),
+        Regex("^تخطي\\s+الإعلان$"),
+        Regex("^ข้ามโฆษณา$")
     )
 
     /** 普通关闭限右上角，叉号由独立的广告与角落策略校验。 */
@@ -72,7 +88,7 @@ object SkipRule {
         if (denyWords.any { text.contains(it, ignoreCase = true) }) return NONE
 
         val action = adPrefix.find(text)?.let { text.substring(it.range.last + 1) } ?: text
-        if (action.length > 16) return NONE
+        if (action.length > 24) return NONE
         for (p in strongPatterns) {
             if (p.matches(action)) return STRONG
         }

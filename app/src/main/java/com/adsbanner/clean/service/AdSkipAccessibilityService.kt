@@ -42,6 +42,7 @@ import com.adsbanner.clean.core.VerifiedActivityWindows
 import com.adsbanner.clean.core.SystemBarTargetPolicy
 import com.adsbanner.clean.core.SplashScanSession
 import com.adsbanner.clean.core.SplashScanCadence
+import com.adsbanner.clean.core.SplashWindowPolicy
 import com.adsbanner.clean.core.SplashResumeTracker
 import com.adsbanner.clean.core.SplashForegroundCheck
 import com.adsbanner.clean.core.ScreenStateGate
@@ -265,6 +266,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
             stopSplashScan()
             return
         }
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != null &&
+            retainSplashBehindSmallOverlay(pkg, event.windowId)) return
         if (pkg != null && !ProtectionStore.allows(pkg)) {
             if (splashSession.packageName == pkg) stopSplashScan()
             if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) foregroundPkg = pkg
@@ -644,10 +647,14 @@ class AdSkipAccessibilityService : AccessibilityService() {
         try {
             val activePkg = active?.packageName?.toString()
             // 部分系统在通知栏展开时仍把应用标为活动窗口，不能仅凭活动包名判断遮挡。
+            val smallOverlay = active != null && activePkg != null && activePkg != pkg &&
+                activePkg !in IGNORED_PACKAGES && activePkg !in imePackages &&
+                ProtectionStore.allows(activePkg) && hasSmallApplicationOverlay(pkg, active, screenWindows)
             val covered = activePkg != pkg || hasSystemCover(active.windowId, screenWindows)
             if (BuildConfig.DEBUG && SplashDiagnostics.allowsTrace(pkg)) SplashDiagnostics.scanState(pkg,
                 "active=${activePkg.orEmpty()}, window=${active?.windowId ?: -1}, covered=$covered, restricted=${splashSession.knownControlsOnly}")
-            if (activePkg != null && activePkg != pkg && activePkg !in IGNORED_PACKAGES && activePkg !in imePackages) {
+            if (activePkg != null && activePkg != pkg && activePkg !in IGNORED_PACKAGES &&
+                activePkg !in imePackages && !smallOverlay) {
                 if (splashSession.awaitingTarget(now)) {
                     splashSession.updateCoverage(now, true)
                     scheduleSplashScan(150L)
@@ -663,7 +670,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
             }
             // 活动根节点暂缺时也检查应用窗口/事件子树。遮挡期间只提交节点动作。
             attemptSkip(pkg, now, covered, active, screenWindows)
-            scheduleSplashScan(if (covered) splashCadence.pollDelay(splashSession.age(now), true)
+            scheduleSplashScan(if (smallOverlay) 180L else if (covered) splashCadence.pollDelay(splashSession.age(now), true)
                 else splashCountdown.nextCheckDelay(SystemClock.elapsedRealtime()) ?: splashCadence.pollDelay(splashSession.age(now), false))
         } finally {
             active?.let(::recycleNode)
@@ -695,7 +702,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
         splashCadence.queried(now)
         if (!covered) skipTryCount++
         if (splashSession.knownControlsOnly) {
-            tryQuickSkip(pkg, covered, active)?.let { recycleNode(it.node); return }
+            tryQuickSkip(pkg, covered, active, screenWindows)?.let { recycleNode(it.node); return }
             if (CainiaoSplashPolicy.isPackage(pkg)) {
                 // Some SDK providers cannot answer text or resource-ID queries.
                 if (!gestureInFlight && splashCadence.takeTreePass(now)) {
@@ -714,7 +721,7 @@ class AdSkipAccessibilityService : AccessibilityService() {
                 return
             }
         }
-        val quick = tryQuickSkip(pkg, covered, active)
+        val quick = tryQuickSkip(pkg, covered, active, screenWindows)
         if (quick != null) {
             recycleNode(quick.node)
             return
@@ -764,6 +771,33 @@ class AdSkipAccessibilityService : AccessibilityService() {
         val screenWindows = windows.orEmpty()
         try {
             val active = screenWindows.firstOrNull { it.isActive && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            val pendingPackage = pendingSkip?.pkg
+            val overlayRoot = active?.takeIf { pendingPackage != null }?.root
+            val overlayBounds = active?.let { Rect().also(it::getBoundsInScreen) }
+            val targetWindow = if (
+                active != null && pendingPackage != null && overlayRoot != null && overlayBounds != null &&
+                overlayRoot.packageName?.toString() != pendingPackage
+            ) {
+                screenWindows.asSequence()
+                    .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.layer < active.layer }
+                    .firstOrNull { window ->
+                        val root = window.root ?: return@firstOrNull false
+                        try {
+                            root.packageName?.toString() == pendingPackage &&
+                                SplashWindowPolicy.isSmallOverlay(
+                                    Rect().also(window::getBoundsInScreen).toTargetBounds(),
+                                    overlayBounds.toTargetBounds()
+                                )
+                        } finally {
+                            recycleNode(root)
+                        }
+                    }
+            } else null
+            if (targetWindow != null) {
+                cached?.let(::recycleNode)
+                return targetWindow.root
+            }
+            overlayRoot?.let(::recycleNode)
             if (active != null && active.id != cached?.windowId) {
                 active.root?.let { current -> cached?.let(::recycleNode); return current }
             }
@@ -1014,7 +1048,12 @@ class AdSkipAccessibilityService : AccessibilityService() {
     }
 
     /** Query action labels across the window; text alone never authorizes a tap. */
-    private fun tryQuickSkip(pkg: String, covered: Boolean, active: AccessibilityNodeInfo?): Candidate? {
+    private fun tryQuickSkip(
+        pkg: String,
+        covered: Boolean,
+        active: AccessibilityNodeInfo?,
+        screenWindows: List<AccessibilityWindowInfo>
+    ): Candidate? {
         val screen = screenSize()
         val cainiao = CainiaoSplashPolicy.isPackage(pkg)
         val restricted = splashSession.knownControlsOnly
@@ -1071,7 +1110,12 @@ class AdSkipAccessibilityService : AccessibilityService() {
             }
             if (restricted && !cainiao) return null
             // 查询在目标应用内执行，避免为了一个按钮逐个跨进程读取数百个无关节点。
-            for (text in if (restricted) listOf("跳过", "skip") else listOf("跳过", "skip", "关闭广告", "跳")) {
+            val labels = if (restricted) listOf("跳过", "skip") else listOf(
+                "跳过", "skip", "关闭广告", "跳", "dismiss ad", "close ad", "広告をスキップ",
+                "広告を飛ばす", "광고 건너뛰기", "광고 넘기기", "saltar anuncio", "omitir anuncio",
+                "passer la pub", "anzeige überspringen", "pular anúncio", "bỏ qua quảng cáo", "تخطي الإعلان", "ข้ามโฆษณา"
+            )
+            for (text in labels) {
                 val nodes = runCatching { root.findAccessibilityNodeInfosByText(text) }.getOrDefault(emptyList())
                 try {
                     for (node in nodes.take(8)) click(node)?.let { return it }
@@ -1089,10 +1133,64 @@ class AdSkipAccessibilityService : AccessibilityService() {
             } else clearSplashSource()
         }
         if (active?.packageName?.toString() == pkg) query(active)?.let { return it }
+        if (covered) {
+            for (window in screenWindows) {
+                if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION || window.id == active?.windowId) continue
+                val root = window.root ?: continue
+                try {
+                    if (root.packageName?.toString() == pkg) query(root)?.let { return it }
+                } finally {
+                    recycleNode(root)
+                }
+            }
+        }
         gestureFallback?.let { candidate ->
             try { submitGesture(candidate, pkg) } finally { recycleNode(candidate.node) }
         }
         return null
+    }
+
+    private fun retainSplashBehindSmallOverlay(overlayPackage: String, overlayWindowId: Int): Boolean {
+        val targetPackage = splashSession.packageName ?: return false
+        val now = SystemClock.elapsedRealtime()
+        if (!Prefs.skipSplash || targetPackage == overlayPackage ||
+            !splashSession.pending(now, Prefs.splashWindowMs) ||
+            !ProtectionStore.allows(targetPackage) || !ProtectionStore.allows(overlayPackage)) return false
+
+        val active = rootInActiveWindow ?: return false
+        val screenWindows = windows.orEmpty()
+        try {
+            if (active.windowId != overlayWindowId || active.packageName?.toString() != overlayPackage ||
+                !hasSmallApplicationOverlay(targetPackage, active, screenWindows)) return false
+            splashSession.updateCoverage(now, true)
+            scheduleSplashScan(0L)
+            return true
+        } finally {
+            recycleNode(active)
+            recycleWindows(screenWindows)
+        }
+    }
+
+    private fun hasSmallApplicationOverlay(
+        targetPackage: String,
+        active: AccessibilityNodeInfo,
+        screenWindows: List<AccessibilityWindowInfo>
+    ): Boolean {
+        val overlay = screenWindows.firstOrNull {
+            it.id == active.windowId && it.type == AccessibilityWindowInfo.TYPE_APPLICATION
+        } ?: return false
+        val overlayBounds = Rect().also(overlay::getBoundsInScreen).toTargetBounds()
+        return screenWindows.any { window ->
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION || window.id == overlay.id ||
+                window.layer >= overlay.layer) return@any false
+            val root = window.root ?: return@any false
+            try {
+                root.packageName?.toString() == targetPackage &&
+                    SplashWindowPolicy.isSmallOverlay(Rect().also(window::getBoundsInScreen).toTargetBounds(), overlayBounds)
+            } finally {
+                recycleNode(root)
+            }
+        }
     }
 
     private fun findCandidates(

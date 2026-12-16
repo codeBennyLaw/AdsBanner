@@ -2,7 +2,13 @@ package com.adsbanner.clean.core
 
 /** 普通「跳过」也可能是引导页，必须再有广告标记或明确倒计时。 */
 internal object JumpAdRule {
-    private val englishAd = Regex("^(skip\\s*ad(\\s*[0-9]{1,2}\\s*s?)?|(ad|advertisement)\\s*[|｜丨/·•]?\\s*skip)$", RegexOption.IGNORE_CASE)
+    private val englishAd = Regex(
+        "^(?:(skip|dismiss|close)\\s+ad(\\s*[0-9]{1,2}\\s*s?)?|(ad|advertisement)\\s*[|｜丨/·•]?\\s*skip|" +
+            "広告をスキップ|広告を飛ばす|광고\\s*건너뛰기|광고\\s*넘기기|" +
+            "saltar\\s+(el\\s+)?anuncio|omitir\\s+anuncio|passer\\s+la\\s+pub|" +
+            "anzeige\\s+überspringen|pular\\s+anúncio|bỏ\\s+qua\\s+quảng\\s+cáo|تخطي\\s+الإعلان|ข้ามโฆษณา)$",
+        RegexOption.IGNORE_CASE
+    )
     private val counterNumber = Regex("[0-9]{1,2}")
 
     fun isAdSkip(raw: String, hasAdMarker: Boolean = false): Boolean {
