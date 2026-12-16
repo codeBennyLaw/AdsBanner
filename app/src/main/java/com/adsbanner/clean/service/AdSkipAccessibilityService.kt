@@ -1116,13 +1116,25 @@ class AdSkipAccessibilityService : AccessibilityService() {
             if (restricted && !cainiao) return null
             // 查询在目标应用内执行，避免为了一个按钮逐个跨进程读取数百个无关节点。
             val labels = if (restricted) listOf("跳过", "skip") else listOf(
-                "跳过", "跳", "skip", "关闭广告", "dismiss ad", "close ad", "広告を", "광고",
-                "anuncio", "passer", "anzeige", "pular", "bỏ qua", "تخطي", "ข้ามโฆษณา"
+                "跳过", "skip", "关闭广告", "dismiss ad", "close ad", "広告を", "광고",
+                "anuncio", "passer", "anzeige", "pular", "bỏ qua", "تخطي", "ข้ามโฆษณา", "跳"
             )
             for (text in labels) {
                 val nodes = runCatching { root.findAccessibilityNodeInfosByText(text) }.getOrDefault(emptyList())
                 try {
-                    for (node in nodes.take(8)) click(node)?.let { return it }
+                    if (nodes.size <= 8) {
+                        for (node in nodes) click(node)?.let { return it }
+                    } else {
+                        // Broad substring queries can return unrelated labels before the actual skip control.
+                        var strongCandidates = 0
+                        for (node in nodes) {
+                            val raw = SkipRule.buttonLabel(node.text?.toString().orEmpty(), node.contentDescription?.toString().orEmpty())
+                            if (SkipRule.match(raw) != SkipRule.STRONG) continue
+                            if (strongCandidates == 8) break
+                            strongCandidates++
+                            click(node)?.let { return it }
+                        }
+                    }
                 } finally {
                     nodes.forEach(::recycleNode)
                 }

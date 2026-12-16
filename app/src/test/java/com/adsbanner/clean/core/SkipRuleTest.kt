@@ -200,8 +200,11 @@ class SkipRuleTest {
             assertEquals(it, SkipRule.STRONG, SkipRule.match(it))
             assertTrue(it, JumpAdRule.isAdSkip(it))
         }
-        listOf("Skip this step", "Advertentie instellingen", "Пропустить настройки", "Lewati halaman")
-            .forEach { assertEquals(it, SkipRule.NONE, SkipRule.match(it)) }
+        listOf(
+            "Skip this step", "Advertentie instellingen", "Пропустить настройки", "Lewati halaman",
+            "广告内容", "広告を表示", "광고 설정", "Anuncio patrocinado", "passer à l'étape suivante",
+            "Anzeigeeinstellungen", "Pular etapa", "bỏ qua bước", "تخطي الإعدادات", "ข้ามไปที่หน้า"
+        ).forEach { assertEquals(it, SkipRule.NONE, SkipRule.match(it)) }
     }
 
     @Test
