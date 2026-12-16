@@ -771,6 +771,33 @@ class AdSkipAccessibilityService : AccessibilityService() {
         val screenWindows = windows.orEmpty()
         try {
             val active = screenWindows.firstOrNull { it.isActive && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            val pendingPackage = pendingSkip?.pkg
+            val overlayRoot = active?.takeIf { pendingPackage != null }?.root
+            val overlayBounds = active?.let { Rect().also(it::getBoundsInScreen) }
+            val targetWindow = if (
+                active != null && pendingPackage != null && overlayRoot != null && overlayBounds != null &&
+                overlayRoot.packageName?.toString() != pendingPackage
+            ) {
+                screenWindows.asSequence()
+                    .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.layer < active.layer }
+                    .firstOrNull { window ->
+                        val root = window.root ?: return@firstOrNull false
+                        try {
+                            root.packageName?.toString() == pendingPackage &&
+                                SplashWindowPolicy.isSmallOverlay(
+                                    Rect().also(window::getBoundsInScreen).toTargetBounds(),
+                                    overlayBounds.toTargetBounds()
+                                )
+                        } finally {
+                            recycleNode(root)
+                        }
+                    }
+            } else null
+            if (targetWindow != null) {
+                cached?.let(::recycleNode)
+                return targetWindow.root
+            }
+            overlayRoot?.let(::recycleNode)
             if (active != null && active.id != cached?.windowId) {
                 active.root?.let { current -> cached?.let(::recycleNode); return current }
             }
@@ -1085,7 +1112,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
             // 查询在目标应用内执行，避免为了一个按钮逐个跨进程读取数百个无关节点。
             val labels = if (restricted) listOf("跳过", "skip") else listOf(
                 "跳过", "skip", "关闭广告", "跳", "dismiss ad", "close ad", "広告をスキップ",
-                "건너뛰기", "saltar anuncio", "passer la pub"
+                "広告を飛ばす", "광고 건너뛰기", "광고 넘기기", "saltar anuncio", "omitir anuncio",
+                "passer la pub", "anzeige überspringen", "pular anúncio", "bỏ qua quảng cáo", "تخطي الإعلان", "ข้ามโฆษณา"
             )
             for (text in labels) {
                 val nodes = runCatching { root.findAccessibilityNodeInfosByText(text) }.getOrDefault(emptyList())

@@ -8,7 +8,8 @@ import org.junit.Test
 class SkipRuleTest {
     @Test fun moreAdSpecificCountdownAndLocalizedSkipLabelsAreRecognized() {
         for (label in listOf("跳过广告（5秒）", "跳过广告 · 5s", "Dismiss Ad", "Close Ad",
-                "広告をスキップ", "광고 건너뛰기", "Saltar anuncio", "Passer la pub")) {
+                "広告をスキップ", "広告を飛ばす", "광고 건너뛰기", "광고 넘기기", "Saltar anuncio", "Omitir anuncio",
+                "Passer la pub", "Anzeige überspringen", "Pular anúncio", "Bỏ qua quảng cáo", "تخطي الإعلان", "ข้ามโฆษณา")) {
             assertEquals(label, SkipRule.STRONG, SkipRule.match(label))
         }
         for (label in listOf("跳过广告设置", "Dismiss ad settings", "Close ad settings", "광고 설정 건너뛰기")) {
