@@ -175,42 +175,44 @@ internal class OriginDialog private constructor(
             }
         }
         work = PageTransitionWork(panel, entering = true)
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackStarted(backEvent: BackEventCompat) {
-                if (entering && panelEnterGeometry != null && !closing && animationsEnabled()) {
+        if (PredictiveBackPolicy.useAppBackCallback(context)) {
+            onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                override fun handleOnBackStarted(backEvent: BackEventCompat) {
+                    if (entering && panelEnterGeometry != null && !closing && animationsEnabled()) {
+                        backPreview = true
+                        panelBackStart = panelEnterProgress
+                        enterAnimator?.cancel()
+                        work?.beginPreview()
+                        return
+                    }
+                    if (entering || closing || finished || !animationsEnabled() || panel.width == 0 ||
+                        panel.height == 0 || !placeAnchor()) return
                     backPreview = true
-                    panelBackStart = panelEnterProgress
-                    enterAnimator?.cancel()
                     work?.beginPreview()
-                    return
+                    returnMotion = (returnMotion ?: PopupReturnMotion(panel, scrim, originBounds, ::finishDismiss,
+                        originCornerRadius())).also { it.preview() }
                 }
-                if (entering || closing || finished || !animationsEnabled() || panel.width == 0 ||
-                    panel.height == 0 || !placeAnchor()) return
-                backPreview = true
-                work?.beginPreview()
-                returnMotion = (returnMotion ?: PopupReturnMotion(panel, scrim, originBounds, ::finishDismiss,
-                    originCornerRadius())).also { it.preview() }
-            }
-            override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-                panelBackStart?.let { applyPanelEnter(it * (1f - backEvent.progress.coerceIn(0f, 1f))); return }
-                if (backPreview && !closing) returnMotion?.seek(backEvent.progress)
-            }
-            override fun handleOnBackCancelled() {
-                if (!backPreview || closing) return
-                backPreview = false
-                if (panelBackStart != null) {
-                    panelBackStart = null
-                    work?.endPreview()
-                    if (animationsEnabled()) animatePanelEnter(1f) else finishPanelEnter()
-                    return
+                override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+                    panelBackStart?.let { applyPanelEnter(it * (1f - backEvent.progress.coerceIn(0f, 1f))); return }
+                    if (backPreview && !closing) returnMotion?.seek(backEvent.progress)
                 }
-                if (!animationsEnabled()) restoreBackPreview()
-                else returnMotion?.settleBack {
-                    if (!closing && !backPreview) restoreBackPreview()
+                override fun handleOnBackCancelled() {
+                    if (!backPreview || closing) return
+                    backPreview = false
+                    if (panelBackStart != null) {
+                        panelBackStart = null
+                        work?.endPreview()
+                        if (animationsEnabled()) animatePanelEnter(1f) else finishPanelEnter()
+                        return
+                    }
+                    if (!animationsEnabled()) restoreBackPreview()
+                    else returnMotion?.settleBack {
+                        if (!closing && !backPreview) restoreBackPreview()
+                    }
                 }
-            }
-            override fun handleOnBackPressed() { cancel() }
-        })
+                override fun handleOnBackPressed() { cancel() }
+            })
+        }
         activity.lifecycle.addObserver(activityObserver)
         stage.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
