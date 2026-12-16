@@ -81,22 +81,30 @@ object Motion {
         if (TabletLayout.isLandscapeTablet(activity)) {
             val content = activity.findViewById<View>(android.R.id.content)
             var backDirection = 1f
+            var backPreviewEnabled = false
             activity.findViewById<View>(R.id.btnBack).setOnClickListener { finishTabletPage(activity) }
             activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
                 override fun handleOnBackStarted(backEvent: BackEventCompat) {
                     backDirection = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                    backPreviewEnabled = pageAnimationsEnabled(activity)
                     content.animate().cancel()
                     content.translationX = 0f
                     content.alpha = 1f
                 }
 
                 override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+                    if (!backPreviewEnabled) return
                     content.translationX = backDirection * content.width * 0.12f * backEvent.progress
                     content.alpha = 1f - 0.08f * backEvent.progress
                 }
 
                 override fun handleOnBackCancelled() {
-                    content.animate().translationX(0f).alpha(1f).setDuration(180L).start()
+                    if (backPreviewEnabled) {
+                        content.animate().translationX(0f).alpha(1f).setDuration(180L).start()
+                    } else {
+                        content.translationX = 0f
+                        content.alpha = 1f
+                    }
                 }
 
                 override fun handleOnBackPressed() {
