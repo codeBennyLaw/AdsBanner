@@ -189,6 +189,22 @@ class SkipRuleTest {
     }
 
     @Test
+    fun recognizesAdditionalLocalizedSplashSkipLabelsWithoutAcceptingGenericActions() {
+        val labels = listOf(
+            "Skip this ad", "Skip advertisement", "Salta el anuncio", "Salta publicidad",
+            "Ignorer la publicité", "Werbung überspringen", "Advertentie overslaan",
+            "Pomiń reklamę", "Пропустить рекламу", "Reklamı geç", "Reklamı atla",
+            "Lewati iklan", "Laktawan ang ad", "विज्ञापन छोड़ें"
+        )
+        labels.forEach {
+            assertEquals(it, SkipRule.STRONG, SkipRule.match(it))
+            assertTrue(it, JumpAdRule.isAdSkip(it))
+        }
+        listOf("Skip this step", "Advertentie instellingen", "Пропустить настройки", "Lewati halaman")
+            .forEach { assertEquals(it, SkipRule.NONE, SkipRule.match(it)) }
+    }
+
+    @Test
     fun keepsGenericCloseAsWeakMatchAndRejectsUnrelatedSkipText() {
         assertEquals(SkipRule.WEAK, SkipRule.match("\u5173\u95ED"))
         assertEquals(SkipRule.NONE, SkipRule.match("\u8DF3\u8FC7\u6B64\u5267\u60C5"))

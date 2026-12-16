@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import com.adsbanner.clean.core.AppInfoHelper
 import com.adsbanner.clean.core.BiliPauseAdRule
 import com.adsbanner.clean.core.Prefs
+import com.adsbanner.clean.core.PendingSkipEventPolicy
 import com.adsbanner.clean.core.ProtectionStore
 import com.adsbanner.clean.core.LocalAdRule
 import com.adsbanner.clean.core.JumpAdRule
@@ -251,7 +252,11 @@ class AdSkipAccessibilityService : AccessibilityService() {
                     diagnosticReason = SplashScanEndReason.USER_INTERACTION)
             }
         }
-        if (pendingSkip != null && !gestureInFlight) verifyPendingSkip(allowFallback = false)
+        val pendingPackage = pendingSkip?.pkg
+        if (pendingPackage != null && !gestureInFlight &&
+            PendingSkipEventPolicy.shouldVerify(pendingPackage, pkg, type == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
+            verifyPendingSkip(allowFallback = false)
+        }
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || pkg == foregroundPkg) reconcileSplashResume()
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) pauseAdGuard.onWindowsChanged()
         // B 站页面守护只需要自己的交互事件；窗口切换仍要转发一次，及时结束旧页面扫描。
@@ -1111,9 +1116,8 @@ class AdSkipAccessibilityService : AccessibilityService() {
             if (restricted && !cainiao) return null
             // 查询在目标应用内执行，避免为了一个按钮逐个跨进程读取数百个无关节点。
             val labels = if (restricted) listOf("跳过", "skip") else listOf(
-                "跳过", "skip", "关闭广告", "跳", "dismiss ad", "close ad", "広告をスキップ",
-                "広告を飛ばす", "광고 건너뛰기", "광고 넘기기", "saltar anuncio", "omitir anuncio",
-                "passer la pub", "anzeige überspringen", "pular anúncio", "bỏ qua quảng cáo", "تخطي الإعلان", "ข้ามโฆษณา"
+                "跳过", "跳", "skip", "关闭广告", "dismiss ad", "close ad", "広告を", "광고",
+                "anuncio", "passer", "anzeige", "pular", "bỏ qua", "تخطي", "ข้ามโฆษณา"
             )
             for (text in labels) {
                 val nodes = runCatching { root.findAccessibilityNodeInfosByText(text) }.getOrDefault(emptyList())

@@ -11,7 +11,7 @@ object SkipRule {
     private val whitespace = Regex("\\s+")
     private val invisible = Regex("[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]")
     private val splitSkip = Regex("跳\\s+过")
-    private val adPrefix = Regex("^(广告|ad(?:vertisement)?)\\s*[|｜丨/·•]?\\s*", RegexOption.IGNORE_CASE)
+    private val adPrefix = Regex("^(?:广告\\s*[|｜丨/·•]?\\s*|ad(?:vertisement)?\\b\\s*[|｜丨/·•]?\\s*)", RegexOption.IGNORE_CASE)
     private val closeGlyph = Regex("^[xX×✕✖╳✗❌Ｘｘ]$")
     private val camelBoundary = Regex("([a-z0-9])([A-Z])")
     private val idSeparator = Regex("[^a-z0-9]+")
@@ -50,6 +50,7 @@ object SkipRule {
         Regex("^[0-9]{1,2}\\s*s?\\s*[|｜丨/·•]?\\s*skip(\\s*ad)?$", RegexOption.IGNORE_CASE),
         Regex("^skip(\\s*ad)?\\s*[|｜丨/·•]?\\s*[0-9]{1,2}\\s*s?$", RegexOption.IGNORE_CASE),
         Regex("^skip(\\s*ad)?\\s*[（(]\\s*[0-9]{1,2}\\s*s?\\s*[）)]$", RegexOption.IGNORE_CASE),
+        Regex("^skip\\s+(this\\s+)?(ad|advertisement)$", RegexOption.IGNORE_CASE),
         Regex("^広告をスキップ$"),
         Regex("^広告を飛ばす$"),
         Regex("^광고\\s*건너뛰기$"),
@@ -61,7 +62,17 @@ object SkipRule {
         Regex("^pular\\s+anúncio$", RegexOption.IGNORE_CASE),
         Regex("^bỏ\\s+qua\\s+quảng\\s+cáo$", RegexOption.IGNORE_CASE),
         Regex("^تخطي\\s+الإعلان$"),
-        Regex("^ข้ามโฆษณา$")
+        Regex("^ข้ามโฆษณา$"),
+        Regex("^salta\\s+(el\\s+)?(anuncio|publicidad)$", RegexOption.IGNORE_CASE),
+        Regex("^ignorer\\s+la\\s+publicité$", RegexOption.IGNORE_CASE),
+        Regex("^werbung\\s+überspringen$", RegexOption.IGNORE_CASE),
+        Regex("^advertentie\\s+overslaan$", RegexOption.IGNORE_CASE),
+        Regex("^pomiń\\s+reklamę$", RegexOption.IGNORE_CASE),
+        Regex("^пропустить\\s+рекламу$", RegexOption.IGNORE_CASE),
+        Regex("^reklamı\\s+(geç|atla)$", RegexOption.IGNORE_CASE),
+        Regex("^lewati\\s+iklan$", RegexOption.IGNORE_CASE),
+        Regex("^laktawan\\s+ang\\s+ad$", RegexOption.IGNORE_CASE),
+        Regex("^विज्ञापन\\s+छोड़ें$")
     )
 
     /** 普通关闭限右上角，叉号由独立的广告与角落策略校验。 */
