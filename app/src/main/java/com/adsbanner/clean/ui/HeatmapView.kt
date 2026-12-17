@@ -9,6 +9,7 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import com.adsbanner.clean.R
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -80,15 +81,22 @@ class HeatmapView @JvmOverloads constructor(
 
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 val hit = hitTest(e.x, e.y) ?: return false
-                selected = hit.date
-                contentDescription = "${hit.date}，拦截 ${hit.count} 次"
-                performClick()
-                invalidate()
-                onCellClick?.invoke(hit.date, hit.count)
+                select(hit)
                 return true
             }
         }
     )
+
+    init {
+        isFocusable = true
+        isClickable = true
+        ViewCompat.addAccessibilityAction(this, context.getString(R.string.heatmap_previous_day)) { _, _ ->
+            moveSelection(-1)
+        }
+        ViewCompat.addAccessibilityAction(this, context.getString(R.string.heatmap_next_day)) { _, _ ->
+            moveSelection(1)
+        }
+    }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // 必须返回 true 才能收到完整的按下/抬起序列，父容器的拦截不受影响
@@ -126,6 +134,8 @@ class HeatmapView @JvmOverloads constructor(
             day = day.plusDays(1)
         }
         cells = list
+        if (selected == null || cells.none { it.date == selected }) selected = until
+        updateContentDescription()
         if (oldWeeks != weeks) requestLayout()
         invalidate()
         return true
@@ -161,6 +171,44 @@ class HeatmapView @JvmOverloads constructor(
             if (cell.date == selected) {
                 canvas.drawRoundRect(left, top, right, bottom, corner, corner, strokePaint)
             }
+        }
+    }
+
+    private fun select(cell: Cell) {
+        selected = cell.date
+        updateContentDescription()
+        performClick()
+        invalidate()
+        onCellClick?.invoke(cell.date, cell.count)
+    }
+
+    private fun moveSelection(direction: Int): Boolean {
+        val selectedIndex = cells.indexOfFirst { it.date == selected }
+        val nextIndex = HeatmapNavigation.adjacentIndex(cells.size, selectedIndex, direction)
+        if (nextIndex == null) {
+            val message = when {
+                selectedIndex < 0 -> R.string.heatmap_accessibility_empty
+                direction < 0 -> R.string.heatmap_accessibility_earliest
+                else -> R.string.heatmap_accessibility_latest
+            }
+            announceForAccessibility(context.getString(message))
+            return true
+        }
+        select(cells[nextIndex])
+        return true
+    }
+
+    private fun updateContentDescription() {
+        val current = cells.firstOrNull { it.date == selected }
+        contentDescription = if (current == null) {
+            context.getString(R.string.heatmap_accessibility_empty)
+        } else {
+            context.getString(
+                R.string.heatmap_accessibility_selected,
+                current.date,
+                current.count,
+                cells.size
+            )
         }
     }
 

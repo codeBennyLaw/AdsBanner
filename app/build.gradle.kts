@@ -14,8 +14,8 @@ android {
         applicationId = "com.adsbanner.clean"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "3.2.7"
+        versionCode = 37
+        versionName = "3.2.8"
     }
 
     buildFeatures {
@@ -44,8 +44,8 @@ android {
     }
 
     lint {
-        abortOnError = false
-        checkReleaseBuilds = false
+        abortOnError = true
+        checkReleaseBuilds = true
     }
 }
 

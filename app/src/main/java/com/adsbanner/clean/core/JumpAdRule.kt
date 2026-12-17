@@ -6,7 +6,11 @@ internal object JumpAdRule {
         "^(?:(skip|dismiss|close)\\s+ad(\\s*[0-9]{1,2}\\s*s?)?|(ad|advertisement)\\s*[|｜丨/·•]?\\s*skip|" +
             "広告をスキップ|広告を飛ばす|광고\\s*건너뛰기|광고\\s*넘기기|" +
             "saltar\\s+(el\\s+)?anuncio|omitir\\s+anuncio|passer\\s+la\\s+pub|" +
-            "anzeige\\s+überspringen|pular\\s+anúncio|bỏ\\s+qua\\s+quảng\\s+cáo|تخطي\\s+الإعلان|ข้ามโฆษณา)$",
+            "anzeige\\s+überspringen|pular\\s+anúncio|bỏ\\s+qua\\s+quảng\\s+cáo|تخطي\\s+الإعلان|ข้ามโฆษณา|" +
+            "skip\\s+(this\\s+)?(ad|advertisement)|salta\\s+(el\\s+)?(anuncio|publicidad)|" +
+            "ignorer\\s+la\\s+publicité|werbung\\s+überspringen|advertentie\\s+overslaan|" +
+            "pomiń\\s+reklamę|пропустить\\s+рекламу|reklamı\\s+(geç|atla)|" +
+            "lewati\\s+iklan|laktawan\\s+ang\\s+ad|विज्ञापन\\s+छोड़ें)$",
         RegexOption.IGNORE_CASE
     )
     private val counterNumber = Regex("[0-9]{1,2}")

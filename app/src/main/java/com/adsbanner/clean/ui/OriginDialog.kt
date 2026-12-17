@@ -21,8 +21,6 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.activity.BackEventCompat
-import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -57,12 +55,10 @@ internal class OriginDialog private constructor(
     private var closing = false
     private var finished = false
     private var actionTaken = false
-    private var backPreview = false
     private var dropdown = false
     private var enterAnimator: ValueAnimator? = null
     private var panelEnterGeometry: OriginReturnTransform? = null
     private var panelEnterProgress = 0f
-    private var panelBackStart: Float? = null
     private var originLayoutWait: OneShotPreDrawListener? = null
     private val dropdownInsets = Rect()
     private val scrimColor get() = if (dropdown) Color.TRANSPARENT else 0x52000000
@@ -70,7 +66,6 @@ internal class OriginDialog private constructor(
     private val activityObserver = object : DefaultLifecycleObserver {
         override fun onStop(owner: LifecycleOwner) {
             if (closing) finishDismiss()
-            else if (backPreview || returnMotion != null) restoreBackPreview()
         }
         override fun onDestroy(owner: LifecycleOwner) = finishDismiss()
     }
@@ -175,42 +170,6 @@ internal class OriginDialog private constructor(
             }
         }
         work = PageTransitionWork(panel, entering = true)
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackStarted(backEvent: BackEventCompat) {
-                if (entering && panelEnterGeometry != null && !closing && animationsEnabled()) {
-                    backPreview = true
-                    panelBackStart = panelEnterProgress
-                    enterAnimator?.cancel()
-                    work?.beginPreview()
-                    return
-                }
-                if (entering || closing || finished || !animationsEnabled() || panel.width == 0 ||
-                    panel.height == 0 || !placeAnchor()) return
-                backPreview = true
-                work?.beginPreview()
-                returnMotion = (returnMotion ?: PopupReturnMotion(panel, scrim, originBounds, ::finishDismiss,
-                    originCornerRadius())).also { it.preview() }
-            }
-            override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-                panelBackStart?.let { applyPanelEnter(it * (1f - backEvent.progress.coerceIn(0f, 1f))); return }
-                if (backPreview && !closing) returnMotion?.seek(backEvent.progress)
-            }
-            override fun handleOnBackCancelled() {
-                if (!backPreview || closing) return
-                backPreview = false
-                if (panelBackStart != null) {
-                    panelBackStart = null
-                    work?.endPreview()
-                    if (animationsEnabled()) animatePanelEnter(1f) else finishPanelEnter()
-                    return
-                }
-                if (!animationsEnabled()) restoreBackPreview()
-                else returnMotion?.settleBack {
-                    if (!closing && !backPreview) restoreBackPreview()
-                }
-            }
-            override fun handleOnBackPressed() { cancel() }
-        })
         activity.lifecycle.addObserver(activityObserver)
         stage.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -346,7 +305,7 @@ internal class OriginDialog private constructor(
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     enterAnimator = null
-                    if (finished || backPreview) return
+                    if (finished) return
                     if (closing) {
                         if (destination == 0f) finishDismiss()
                     } else {
@@ -362,7 +321,6 @@ internal class OriginDialog private constructor(
         panelEnterGeometry?.apply(0f)
         panelEnterGeometry?.restore()
         panelEnterGeometry = null
-        panelBackStart = null
         panel.alpha = 1f
         scrim.alpha = 1f
         entering = false
@@ -373,8 +331,6 @@ internal class OriginDialog private constructor(
     override fun dismiss() {
         if (closing || finished) return
         closing = true
-        backPreview = false
-        panelBackStart = null
         onClosing?.invoke()
         work?.beginReturn()
         if (!::stage.isInitialized || !isShowing || activity.isFinishing || activity.isDestroyed ||
@@ -425,14 +381,6 @@ internal class OriginDialog private constructor(
         return (source as? Shapeable)?.shapeAppearanceModel?.topLeftCornerSize?.getCornerSize(
             RectF(0f, 0f, source.width.toFloat(), source.height.toFloat()))
             ?: context.resources.getDimension(R.dimen.corner_card)
-    }
-
-    private fun restoreBackPreview() {
-        backPreview = false
-        if (panelBackStart != null) finishPanelEnter()
-        returnMotion?.restore()
-        returnMotion = null
-        work?.endPreview()
     }
 
     private fun clearOriginFeedback(view: View) {
