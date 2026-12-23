@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SkipTargetPolicyTest {
+    @Test fun landscapePillsKeepTheirScoresOutsideTheTopCornerWithoutAdmittingGenericClose() {
+        val raised = SkipTargetPolicy.Bounds(1200, 700, 1446, 812)
+        val bottom = SkipTargetPolicy.Bounds(1254, 940, 1500, 1052)
+        assertEquals(80, SkipTargetPolicy.score(SkipRule.STRONG, raised, 1620, 1080))
+        assertEquals(90, SkipTargetPolicy.score(SkipRule.STRONG, bottom, 1620, 1080))
+        for (target in listOf(raised, bottom)) {
+            assertEquals(0, SkipTargetPolicy.score(SkipRule.WEAK, target, 1620, 1080))
+            assertEquals(0, SkipTargetPolicy.score(SkipRule.STRONG, target.copy(bottom = target.top + 130), 1620, 1080))
+        }
+    }
+
     @Test fun onlyExplicitCrossesCanUseTheSmallUpperLeftCorner() {
         val left = SkipTargetPolicy.Bounds(20, 10, 120, 90)
         assertEquals(55, SkipTargetPolicy.score(SkipRule.WEAK, left, 1000, 2000, closeIcon = true))

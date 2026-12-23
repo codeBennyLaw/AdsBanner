@@ -4,6 +4,57 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SplashSkipPolicyTest {
+    // Approximate visible pill bounds from the 1620 x 1080 landscape report.
+    private val landscapeSkip = SkipTargetPolicy.Bounds(1254, 52, 1500, 164)
+
+    @Test fun landscapeSkipPillCanReachTouchFallbackAfterItsCountdownDecreases() {
+        val tracker = SplashCountdownTracker()
+        fun eligible(label: String, now: Long): Boolean =
+            SplashSkipPolicy.allowsCountdownFallback(label, null, landscapeSkip, 1620, 1080,
+                activeScan = true, covered = false, safeHierarchy = true) &&
+                tracker.observe(10, label, landscapeSkip, now)
+
+        assertEquals(SkipRule.STRONG, SkipRule.match("跳过 1"))
+        assertTrue(SplashSkipPolicy.compactUpperRight(landscapeSkip, 1620, 1080))
+        assertFalse(eligible("跳过 2", 0))
+        assertTrue(eligible("跳过 1", 1000))
+        tracker.consume(10, "跳过 1", landscapeSkip, 1000)
+        assertFalse(eligible("跳过 1", 1100))
+    }
+
+    @Test fun landscapePillFitsMarkedAdAndSplitCountdownParentChecks() {
+        assertTrue(SplashSkipPolicy.allowsMarkedAdTouch("跳过广告", landscapeSkip, 1620, 1080))
+        val label = SkipTargetPolicy.Bounds(1285, 82, 1465, 142)
+        assertTrue(SplashSkipPolicy.fitsPaddedCountdownParent(label, landscapeSkip, 1620, 1080))
+        assertFalse(SplashSkipPolicy.compactClose(landscapeSkip, 1620, 1080))
+    }
+
+    @Test fun landscapeFallbackStillRejectsUnsafeContextsAndOversizedTargets() {
+        fun allowed(target: SkipTargetPolicy.Bounds = landscapeSkip, active: Boolean = true,
+            covered: Boolean = false, safe: Boolean = true, label: String = "跳过 1", id: String? = null) =
+            SplashSkipPolicy.allowsCountdownFallback(label, id, target, 1620, 1080, active, covered, safe)
+
+        assertTrue(allowed())
+        assertFalse(allowed(active = false))
+        assertFalse(allowed(covered = true))
+        assertFalse(allowed(safe = false))
+        for (label in listOf("跳过", "跳过 0", "跳过登录 1", "1秒后可跳过"))
+            assertFalse(label, allowed(label = label))
+        for (id in listOf("app:id/ad_skip_switch", "app:id/search"))
+            assertFalse(id, allowed(id = id))
+        for (target in listOf(landscapeSkip.copy(bottom = 182), landscapeSkip.copy(left = 970),
+                landscapeSkip.copy(right = 1621), landscapeSkip.copy(top = -1)))
+            assertFalse(target.toString(), allowed(target))
+    }
+
+    @Test fun portraitAndVeryWideWindowsKeepTheirHeightLimits() {
+        val tallPortrait = SkipTargetPolicy.Bounds(800, 50, 1000, 200)
+        assertFalse(SplashSkipPolicy.compactUpperRight(tallPortrait, 1080, 1620))
+        val wideWindow = SkipTargetPolicy.Bounds(2500, 10, 2800, 130)
+        assertTrue(SplashSkipPolicy.compactUpperRight(wideWindow, 3000, 1000))
+        assertFalse(SplashSkipPolicy.compactUpperRight(wideWindow.copy(bottom = 131), 3000, 1000))
+    }
+
     @Test fun independentlyMarkedTouchOnlyControlsStillNeedExplicitAdWordingAndCornerBounds() {
         val corner = SkipTargetPolicy.Bounds(800, 150, 960, 230)
         assertTrue(SplashSkipPolicy.allowsMarkedAdTouch("跳过广告", corner, 1000, 2000))
