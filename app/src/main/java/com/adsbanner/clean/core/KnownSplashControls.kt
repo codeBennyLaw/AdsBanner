@@ -60,11 +60,11 @@ internal object KnownSplashControls {
             SkipTargetPolicy.score(SkipRule.STRONG, bounds, width, height) <= 0) return false
         if (isControlId(pkg, id)) return allowsControlActivity(pkg, activity) &&
             (pkg != HONOR_MARKET || isHonorMarketCorner(bounds, width, height))
-        return isDedicatedActivity(pkg, activity) && bounds.width <= width * 0.32f &&
-            bounds.height <= height * 0.08f && SkipTargetPolicy.score(SkipRule.STRONG, bounds, width, height) in setOf(90, 100)
+        return isDedicatedActivity(pkg, activity) && SkipTargetPolicy.compactStrongTarget(bounds, width, height) &&
+            SkipTargetPolicy.score(SkipRule.STRONG, bounds, width, height) in setOf(90, 100)
     }
 
     private fun isHonorMarketCorner(bounds: SkipTargetPolicy.Bounds, width: Int, height: Int): Boolean =
-        bounds.width <= width * 0.32f && bounds.height <= height * 0.08f &&
+        SkipTargetPolicy.compactStrongTarget(bounds, width, height) &&
             SkipTargetPolicy.score(SkipRule.STRONG, bounds, width, height) == 100
 }

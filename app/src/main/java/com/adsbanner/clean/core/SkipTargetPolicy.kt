@@ -21,7 +21,7 @@ internal object SkipTargetPolicy {
         if (!smallTarget(target, width, height) && !upperHitArea) return 0
         // Blank space below an ad may raise its skip pill into the middle of the screen.
         // Prefer familiar corners, but allow compact strong targets anywhere with live ad evidence.
-        val compact = target.width <= width * 0.32f && target.height <= height * 0.08f
+        val compact = compactStrongTarget(target, width, height)
         val bottomRight = x > width * 0.70f && y > height * 0.75f && target.right >= width * 0.90f && compact
         return when {
             strength == SkipRule.STRONG && topRight -> 100
@@ -41,6 +41,11 @@ internal object SkipTargetPolicy {
 
     fun smallTarget(target: Bounds, width: Int, height: Int): Boolean = insideScreen(target, width, height) &&
         target.width <= width * 0.6f && target.height <= height * 0.12f
+
+    /** Landscape pills keep their padding; the window-height cap still excludes large containers. */
+    fun compactStrongTarget(target: Bounds, width: Int, height: Int): Boolean =
+        smallTarget(target, width, height) && target.width <= width * 0.32f &&
+            target.height <= maxOf(width, height) * 0.08f
 
     fun preciseParent(target: Bounds, parent: Bounds): Boolean = target.area > 0 && parent.area > 0 &&
         parent.contains(target) && parent.area <= target.area * 2

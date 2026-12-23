@@ -20,7 +20,7 @@ internal object SplashSkipPolicy {
             (JumpAdRule.hasSkipCountdown(label) || SkipRule.isAdSkipResourceId(viewId) || nearbyAd)
 
     fun compactUpperRight(target: SkipTargetPolicy.Bounds, width: Int, height: Int): Boolean =
-        target.width <= width * 0.32f && target.height <= height * 0.08f &&
+        SkipTargetPolicy.compactStrongTarget(target, width, height) &&
             target.left >= width * 0.55f && target.bottom <= height * 0.25f &&
             SkipTargetPolicy.score(SkipRule.STRONG, target, width, height) == 100
 
@@ -39,7 +39,7 @@ internal object SplashSkipPolicy {
         width: Int, height: Int, activeScan: Boolean, covered: Boolean, safeHierarchy: Boolean): Boolean =
         activeScan && !covered && safeHierarchy && !SkipRule.isOrdinaryResourceId(viewId) && !SkipRule.isSearchResourceId(viewId) &&
             JumpAdRule.skipCountdownSeconds(label)?.let { it in 1..10 } == true &&
-            target.width <= width * 0.32f && target.height <= height * 0.08f &&
+            SkipTargetPolicy.compactStrongTarget(target, width, height) &&
             SkipTargetPolicy.score(SkipRule.STRONG, target, width, height) > 0
 
     /** An independent compact ad label must occupy the same vertical band as the control. */

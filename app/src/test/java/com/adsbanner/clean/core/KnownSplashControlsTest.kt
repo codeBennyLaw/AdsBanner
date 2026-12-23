@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KnownSplashControlsTest {
+    @Test fun verifiedSplashControlsAcceptLandscapePillsButRejectOtherPagesAndLargeContainers() {
+        val corner = SkipTargetPolicy.Bounds(1254, 52, 1500, 164)
+        val kugou = "com.kugou.android"
+        val splash = "$kugou.app.splash.SplashActivity"
+        assertTrue(KnownSplashControls.matches(kugou, splash, null, "跳过 1", corner, 1620, 1080))
+        assertFalse(KnownSplashControls.matches(kugou, "$kugou.MainActivity", null, "跳过 1", corner, 1620, 1080))
+        assertFalse(KnownSplashControls.matches(kugou, splash, null, "跳过 1", corner.copy(bottom = 182), 1620, 1080))
+        val market = "com.hihonor.appmarket"
+        val main = "$market.module.main.MainActivity"
+        val id = "$market:id/btn_skip"
+        assertEquals("跳过 1", KnownSplashControls.normalizeLabel(market, main, id, "1", corner, 1620, 1080))
+        assertNull(KnownSplashControls.normalizeLabel(market, "$market.SearchActivity", id, "1", corner, 1620, 1080))
+    }
+
     private val button = SkipTargetPolicy.Bounds(740, 1840, 940, 1940)
     private val pkg = "tv.danmaku.bili"
 
