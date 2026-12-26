@@ -33,6 +33,7 @@ object Motion {
     private const val PAGE_RETURN_MS = RetractionVisuals.DURATION_MS
     private const val EXTRA_CARD_TRANSITION = "com.adsbanner.clean.CARD_TRANSITION"
     private const val EXTRA_ORIGIN_COLOR = "com.adsbanner.clean.ORIGIN_COLOR"
+    private const val EXTRA_PANE_STACK = "com.adsbanner.clean.PANE_STACK"
     fun prepareHome(activity: Activity) {
         bindPressFeedback(activity.findViewById(R.id.cardStats))
         bindPressFeedback(activity.findViewById(R.id.cardTargets))
@@ -62,7 +63,14 @@ object Motion {
                 it.cardBackgroundColor.defaultColor))
         }
         if (TabletEmbedding.willSplit(activity)) {
-            activity.startActivity(intent)
+            val nested = TabletEmbedding.isEmbedded(activity) && activity !is MainActivity
+            intent.putExtra(EXTRA_PANE_STACK, nested)
+            if (nested && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val enabled = pageAnimationsEnabled(activity)
+                activity.startActivity(intent, ActivityOptions.makeCustomAnimation(activity,
+                    if (enabled) R.anim.pane_enter else 0,
+                    if (enabled) R.anim.pane_push_back else 0).toBundle())
+            } else activity.startActivity(intent)
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -78,6 +86,9 @@ object Motion {
     /** Keep Android in charge of predictive-back gestures on supported API levels. */
     fun preparePage(activity: AppCompatActivity, name: String, sourceColor: Int, restored: Boolean = false) {
         if (TabletEmbedding.isEmbedded(activity)) {
+            if (activity.intent.getBooleanExtra(EXTRA_PANE_STACK, false)) {
+                preparePaneStack(activity)
+            }
             activity.findViewById<View>(R.id.btnBack).setOnClickListener { finishTabletPage(activity) }
             if (PredictiveBackPolicy.useLegacyAppBackCallback()) {
                 activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
@@ -178,6 +189,18 @@ object Motion {
 
     private fun finishTabletPage(activity: Activity) {
         activity.finish()
+    }
+
+    private fun preparePaneStack(activity: Activity) {
+        val enabled = pageAnimationsEnabled(activity)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN,
+                if (enabled) R.anim.pane_enter else 0, if (enabled) R.anim.pane_push_back else 0)
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE,
+                if (enabled) R.anim.pane_reveal else 0, if (enabled) R.anim.pane_exit else 0)
+        } else {
+            activity.window.setWindowAnimations(if (enabled) R.style.Animation_AdsBanner_Pane else 0)
+        }
     }
 
     internal fun whenPageReady(activity: Activity, key: Any, task: () -> Unit) {

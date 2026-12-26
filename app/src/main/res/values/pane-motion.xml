@@ -1,0 +1,8 @@
+<resources>
+    <style name="Animation.AdsBanner.Pane" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/pane_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/pane_push_back</item>
+        <item name="android:activityCloseEnterAnimation">@anim/pane_reveal</item>
+        <item name="android:activityCloseExitAnimation">@anim/pane_exit</item>
+    </style>
+</resources>
