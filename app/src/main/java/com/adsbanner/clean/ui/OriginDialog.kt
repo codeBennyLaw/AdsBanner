@@ -191,10 +191,11 @@ internal class OriginDialog private constructor(
                         work?.beginPreview()
                         return
                     }
-                    if (entering || panel.width == 0 || panel.height == 0 || !placeAnchor()) return
+                    if (entering || panel.width == 0 || panel.height == 0) return
+                    val destination = if (placeAnchor()) Rect(originBounds) else panelOriginBounds()
                     backPreview = true
                     work?.beginPreview()
-                    returnMotion = (returnMotion ?: PopupReturnMotion(panel, scrim, originBounds,
+                    returnMotion = (returnMotion ?: PopupReturnMotion(panel, scrim, destination,
                         ::finishDismiss, originCornerRadius())).also { it.preview() }
                 }
 
@@ -337,18 +338,20 @@ internal class OriginDialog private constructor(
         work?.beginEnter()
         // Only borrow the entry's bounds. Animate the popup itself; never draw its button.
         val hasOrigin = placeAnchor()
-        val bounds = if (hasOrigin) Rect(originBounds) else {
-            val location = IntArray(2).also(panel::getLocationOnScreen)
-            val width = (panel.width * 0.9f).toInt().coerceAtLeast(1)
-            val height = minOf(dp(96), (panel.height * 0.25f).toInt()).coerceAtLeast(1)
-            val left = location[0] + (panel.width - width) / 2
-            val top = location[1] + (panel.height - height) / 2
-            Rect(left, top, left + width, top + height)
-        }
+        val bounds = if (hasOrigin) Rect(originBounds) else panelOriginBounds()
         panelEnterGeometry = OriginReturnTransform(panel, bounds, if (hasOrigin) originCornerRadius()
             else context.resources.getDimension(R.dimen.corner_dialog))
         applyPanelEnter(0f)
         animatePanelEnter(1f)
+    }
+
+    private fun panelOriginBounds(): Rect {
+        val location = IntArray(2).also(panel::getLocationOnScreen)
+        val width = (panel.width * 0.9f).toInt().coerceAtLeast(1)
+        val height = minOf(dp(96), (panel.height * 0.25f).toInt()).coerceAtLeast(1)
+        val left = location[0] + (panel.width - width) / 2
+        val top = location[1] + (panel.height - height) / 2
+        return Rect(left, top, left + width, top + height)
     }
 
     private fun applyPanelEnter(progress: Float) {
@@ -413,7 +416,7 @@ internal class OriginDialog private constructor(
         if (entering) {
             // An immediate back cancels the unfinished opening without flashing its final frame.
             finishDismiss()
-        } else if (panel.width > 0 && panel.height > 0 && placeAnchor()) {
+        } else if (panel.width > 0 && panel.height > 0) {
             // A quick back continues from the visible opening pose rather than snapping shut.
             entering = false
             enterAnimator?.cancel()
@@ -430,8 +433,8 @@ internal class OriginDialog private constructor(
     }
 
     private fun startRetraction() {
-        if (!placeAnchor()) { finishDismiss(); return }
-        val motion = returnMotion ?: PopupReturnMotion(panel, scrim, originBounds, ::finishDismiss,
+        val destination = if (placeAnchor()) Rect(originBounds) else panelOriginBounds()
+        val motion = returnMotion ?: PopupReturnMotion(panel, scrim, destination, ::finishDismiss,
             originCornerRadius())
         returnMotion = motion
         motion.start()
