@@ -103,7 +103,7 @@ class ProtectionActivity : AppCompatActivity() {
         findViewById<View>(R.id.cardExceptions).also { card ->
             Motion.bindPressFeedback(card)
             card.setOnClickListener {
-                if (TabletLayout.isLandscapeTablet(this) || !openingPage) {
+                if (!openingPage) {
                     openingPage = true
                     Motion.openPage(this, card, Intent(this, TargetListActivity::class.java)
                         .putExtra(TargetListActivity.EXTRA_EXCLUSIONS, true))
