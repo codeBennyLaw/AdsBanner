@@ -14,17 +14,21 @@ import androidx.window.embedding.SplitPairRule
 import androidx.window.embedding.SplitRule
 
 object TabletEmbedding {
-    private var registered = false
+    private var registeredMinWidth: Int? = null
 
     fun isEmbedded(activity: Activity): Boolean =
         ActivityEmbeddingController.getInstance(activity).isActivityEmbedded(activity)
 
-    fun willSplit(activity: Activity): Boolean = isEmbedded(activity) ||
+    fun willSplit(activity: Activity): Boolean {
+        register(activity)
+        return isEmbedded(activity) ||
         (TabletLayout.isLandscapeTablet(activity) && SplitController.getInstance(activity).splitSupportStatus ==
             SplitController.SplitSupportStatus.SPLIT_AVAILABLE)
+    }
 
     fun register(context: Context) {
-        if (registered) return
+        val minWidth = TabletLayout.minimumSplitWidth(context.resources.configuration.fontScale)
+        if (registeredMinWidth == minWidth) return
 
         val main = ComponentName(context, MainActivity::class.java)
         val protection = ComponentName(context, ProtectionActivity::class.java)
@@ -47,7 +51,8 @@ object TabletEmbedding {
             )
             .build()
         val rule = SplitPairRule.Builder(filters)
-            .setMinWidthDp(TabletLayout.SPLIT_MIN_WIDTH_DP)
+            .setTag("adsbanner-main-detail")
+            .setMinWidthDp(minWidth)
             .setMinSmallestWidthDp(600)
             .setMaxAspectRatioInPortrait(EmbeddingAspectRatio.ALWAYS_DISALLOW)
             .setMaxAspectRatioInLandscape(EmbeddingAspectRatio.ALWAYS_ALLOW)
@@ -57,6 +62,6 @@ object TabletEmbedding {
             .setDefaultSplitAttributes(attributes)
             .build()
         RuleController.getInstance(context).addRule(rule)
-        registered = true
+        registeredMinWidth = minWidth
     }
 }
