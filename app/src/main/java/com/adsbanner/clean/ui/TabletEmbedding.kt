@@ -33,8 +33,7 @@ object TabletEmbedding {
         val filters = setOf(
             SplitPairFilter(main, stats, null),
             SplitPairFilter(main, targets, null),
-            SplitPairFilter(main, protection, null),
-            SplitPairFilter(protection, targets, null)
+            SplitPairFilter(main, protection, null)
         )
         val attributes = SplitAttributes.Builder()
             .setSplitType(SplitAttributes.SplitType.ratio(TabletLayout.SPLIT_PRIMARY_RATIO))
