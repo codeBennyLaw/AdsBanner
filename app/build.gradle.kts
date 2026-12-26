@@ -14,8 +14,8 @@ android {
         applicationId = "com.adsbanner.clean"
         minSdk = 26
         targetSdk = 35
-        versionCode = 38
-        versionName = "3.2.9"
+        versionCode = 39
+        versionName = "3.2.10"
     }
 
     buildFeatures {
