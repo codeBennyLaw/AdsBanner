@@ -113,8 +113,14 @@ class MainActivity : AppCompatActivity() {
         if (hasFocus) restoreLandscapeLayout()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySystemBarAppearance()
+        ViewCompat.requestApplyInsets(findViewById(R.id.root))
+    }
+
     private fun restoreLandscapeLayout() {
-        if (!TabletLayout.isLandscapeTablet(this)) return
+        if (!TabletEmbedding.willSplit(this)) return
         val root = findViewById<View>(R.id.root) ?: return
         val viewportWidth = window.decorView.width
         if (viewportWidth <= 0 || root.width == viewportWidth) return
@@ -305,10 +311,9 @@ class MainActivity : AppCompatActivity() {
      */
     private fun applyInsets() {
         val root = findViewById<View>(R.id.root)
-        val sidePadding = resources.getDimensionPixelSize(R.dimen.page_gutter)
         val topPadding = content.paddingTop
-        val bottomPadding = content.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val sidePadding = resources.getDimensionPixelSize(R.dimen.page_gutter)
             val bars = insets.getInsetsIgnoringVisibility(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
@@ -316,7 +321,7 @@ class MainActivity : AppCompatActivity() {
                 sidePadding + bars.left,
                 topPadding + bars.top,
                 sidePadding + bars.right,
-                bottomPadding + bars.bottom
+                resources.getDimensionPixelSize(R.dimen.page_inset_bottom) + bars.bottom
             )
             insets
         }
@@ -330,21 +335,21 @@ class MainActivity : AppCompatActivity() {
             else AccessibilityHelper.openAccessibilitySettings(this)
         }
         findViewById<MaterialCardView>(R.id.cardStats).setOnClickListener { card ->
-            if (!TabletLayout.isLandscapeTablet(this)) {
+            if (!TabletEmbedding.willSplit(this)) {
                 if (openingPage) return@setOnClickListener
                 openingPage = true
             }
             Motion.openPage(this, card, StatsActivity::class.java)
         }
         findViewById<MaterialCardView>(R.id.cardTargets).setOnClickListener { card ->
-            if (!TabletLayout.isLandscapeTablet(this)) {
+            if (!TabletEmbedding.willSplit(this)) {
                 if (openingPage) return@setOnClickListener
                 openingPage = true
             }
             Motion.openPage(this, card, TargetListActivity::class.java)
         }
         findViewById<View>(R.id.cardProtection).setOnClickListener { card ->
-            if (!TabletLayout.isLandscapeTablet(this)) {
+            if (!TabletEmbedding.willSplit(this)) {
                 if (openingPage) return@setOnClickListener
                 openingPage = true
             }
