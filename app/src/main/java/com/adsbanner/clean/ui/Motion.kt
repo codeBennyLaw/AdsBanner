@@ -61,7 +61,7 @@ object Motion {
             intent.putExtra(EXTRA_ORIGIN_COLOR, it.cardBackgroundColor.getColorForState(it.drawableState,
                 it.cardBackgroundColor.defaultColor))
         }
-        if (TabletLayout.isLandscapeTablet(activity)) {
+        if (TabletEmbedding.willSplit(activity)) {
             activity.startActivity(intent)
             return
         }
@@ -77,7 +77,7 @@ object Motion {
 
     /** Keep Android in charge of predictive-back gestures on supported API levels. */
     fun preparePage(activity: AppCompatActivity, name: String, sourceColor: Int, restored: Boolean = false) {
-        if (TabletLayout.isLandscapeTablet(activity)) {
+        if (TabletEmbedding.isEmbedded(activity)) {
             activity.findViewById<View>(R.id.btnBack).setOnClickListener { finishTabletPage(activity) }
             if (PredictiveBackPolicy.useLegacyAppBackCallback()) {
                 activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {

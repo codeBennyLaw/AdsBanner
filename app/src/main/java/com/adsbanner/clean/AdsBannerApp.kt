@@ -10,6 +10,7 @@ class AdsBannerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.adsbanner.clean.ui.TabletEmbedding.register(this)
         Prefs.init(this)
         StatsStore.init(this)
         ProtectionStore.init(this)
