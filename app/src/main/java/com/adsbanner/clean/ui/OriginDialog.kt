@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -21,6 +22,8 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -55,6 +58,10 @@ internal class OriginDialog private constructor(
     private var closing = false
     private var finished = false
     private var actionTaken = false
+    private var backPreview = false
+    private var panelBackStart: Float? = null
+    private var backCancelable = true
+    private var predictiveBack: OnBackPressedCallback? = null
     private var dropdown = false
     private var enterAnimator: ValueAnimator? = null
     private var panelEnterGeometry: OriginReturnTransform? = null
@@ -66,6 +73,7 @@ internal class OriginDialog private constructor(
     private val activityObserver = object : DefaultLifecycleObserver {
         override fun onStop(owner: LifecycleOwner) {
             if (closing) finishDismiss()
+            else if (backPreview || returnMotion != null) restoreBackPreview()
         }
         override fun onDestroy(owner: LifecycleOwner) = finishDismiss()
     }
@@ -170,6 +178,51 @@ internal class OriginDialog private constructor(
             }
         }
         work = PageTransitionWork(panel, entering = true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // ComponentDialog bridges these callbacks to the dialog window's native
+            // OnBackAnimationCallback. Only Android supplies gesture progress.
+            predictiveBack = object : OnBackPressedCallback(backCancelable) {
+                override fun handleOnBackStarted(backEvent: BackEventCompat) {
+                    if (closing || finished || !animationsEnabled()) return
+                    if (entering && panelEnterGeometry != null) {
+                        backPreview = true
+                        panelBackStart = panelEnterProgress
+                        enterAnimator?.cancel()
+                        work?.beginPreview()
+                        return
+                    }
+                    if (entering || panel.width == 0 || panel.height == 0 || !placeAnchor()) return
+                    backPreview = true
+                    work?.beginPreview()
+                    returnMotion = (returnMotion ?: PopupReturnMotion(panel, scrim, originBounds,
+                        ::finishDismiss, originCornerRadius())).also { it.preview() }
+                }
+
+                override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+                    if (!backPreview || closing) return
+                    panelBackStart?.let {
+                        applyPanelEnter(it * (1f - backEvent.progress.coerceIn(0f, 1f)))
+                        return
+                    }
+                    returnMotion?.seek(backEvent.progress)
+                }
+
+                override fun handleOnBackCancelled() {
+                    if (!backPreview || closing) return
+                    backPreview = false
+                    if (panelBackStart != null) {
+                        panelBackStart = null
+                        work?.endPreview()
+                        if (animationsEnabled()) animatePanelEnter(1f) else finishPanelEnter()
+                    } else if (!animationsEnabled()) restoreBackPreview()
+                    else returnMotion?.settleBack {
+                        if (!closing && !backPreview) restoreBackPreview()
+                    }
+                }
+
+                override fun handleOnBackPressed() { cancel() }
+            }.also { onBackPressedDispatcher.addCallback(this, it) }
+        }
         activity.lifecycle.addObserver(activityObserver)
         stage.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -190,6 +243,17 @@ internal class OriginDialog private constructor(
         validOrigin()?.let(Motion::resetPressFeedback)
         super.show()
         window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+
+    override fun setCancelable(flag: Boolean) {
+        super.setCancelable(flag)
+        backCancelable = flag
+        predictiveBack?.isEnabled = flag
+    }
+
+    override fun setCanceledOnTouchOutside(cancel: Boolean) {
+        super.setCanceledOnTouchOutside(cancel)
+        if (cancel) setCancelable(true)
     }
 
     fun whenReady(key: Any, task: () -> Unit) {
@@ -305,7 +369,7 @@ internal class OriginDialog private constructor(
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     enterAnimator = null
-                    if (finished) return
+                    if (finished || backPreview) return
                     if (closing) {
                         if (destination == 0f) finishDismiss()
                     } else {
@@ -321,6 +385,7 @@ internal class OriginDialog private constructor(
         panelEnterGeometry?.apply(0f)
         panelEnterGeometry?.restore()
         panelEnterGeometry = null
+        panelBackStart = null
         panel.alpha = 1f
         scrim.alpha = 1f
         entering = false
@@ -331,6 +396,8 @@ internal class OriginDialog private constructor(
     override fun dismiss() {
         if (closing || finished) return
         closing = true
+        backPreview = false
+        panelBackStart = null
         onClosing?.invoke()
         work?.beginReturn()
         if (!::stage.isInitialized || !isShowing || activity.isFinishing || activity.isDestroyed ||
@@ -389,6 +456,14 @@ internal class OriginDialog private constructor(
         Motion.resetPressFeedback(view)
         view.isPressed = false
         view.jumpDrawablesToCurrentState()
+    }
+
+    private fun restoreBackPreview() {
+        backPreview = false
+        if (panelBackStart != null) finishPanelEnter()
+        returnMotion?.restore()
+        returnMotion = null
+        work?.endPreview()
     }
 
     private fun finishDismiss() {
