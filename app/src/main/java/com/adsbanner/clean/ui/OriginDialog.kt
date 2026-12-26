@@ -61,6 +61,8 @@ internal class OriginDialog private constructor(
     private var backPreview = false
     private var panelBackStart: Float? = null
     private var backCancelable = true
+    private var imeVisible = false
+    private var backTargetsIme = false
     private var predictiveBack: OnBackPressedCallback? = null
     private var dropdown = false
     private var enterAnimator: ValueAnimator? = null
@@ -72,6 +74,7 @@ internal class OriginDialog private constructor(
     var onClosing: (() -> Unit)? = null
     private val activityObserver = object : DefaultLifecycleObserver {
         override fun onStop(owner: LifecycleOwner) {
+            backTargetsIme = false
             if (closing) finishDismiss()
             else if (backPreview || returnMotion != null) restoreBackPreview()
         }
@@ -140,6 +143,8 @@ internal class OriginDialog private constructor(
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         ViewCompat.setOnApplyWindowInsetsListener(stage) { _, insets ->
+            imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            if (imeVisible && backPreview && !closing) restoreBackPreview()
             val bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val bottom = maxOf(bars.bottom, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
             if (dropdown) {
@@ -183,6 +188,9 @@ internal class OriginDialog private constructor(
             // OnBackAnimationCallback. Only Android supplies gesture progress.
             predictiveBack = object : OnBackPressedCallback(backCancelable) {
                 override fun handleOnBackStarted(backEvent: BackEventCompat) {
+                    backTargetsIme = imeVisible ||
+                        ViewCompat.getRootWindowInsets(stage)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                    if (backTargetsIme) return
                     if (closing || finished || !animationsEnabled()) return
                     if (entering && panelEnterGeometry != null) {
                         backPreview = true
@@ -209,6 +217,7 @@ internal class OriginDialog private constructor(
                 }
 
                 override fun handleOnBackCancelled() {
+                    backTargetsIme = false
                     if (!backPreview || closing) return
                     backPreview = false
                     if (panelBackStart != null) {
@@ -221,7 +230,16 @@ internal class OriginDialog private constructor(
                     }
                 }
 
-                override fun handleOnBackPressed() { cancel() }
+                override fun handleOnBackPressed() {
+                    // Insets can arrive after Android has selected this callback.
+                    if (backTargetsIme || imeVisible ||
+                        ViewCompat.getRootWindowInsets(stage)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+                        backTargetsIme = false
+                        window?.let { WindowInsetsControllerCompat(it, stage).hide(WindowInsetsCompat.Type.ime()) }
+                        return
+                    }
+                    cancel()
+                }
             }.also { onBackPressedDispatcher.addCallback(this, it) }
         }
         activity.lifecycle.addObserver(activityObserver)
