@@ -58,6 +58,7 @@ internal class PageColumns(context: Context, attrs: AttributeSet) : LinearLayout
     private val columnGapResource: Int
     private var horizontal: Boolean? = null
     private var laidOutHorizontal: Boolean? = null
+    private var laidOutWidth = 0
     private val reflowInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     init {
@@ -90,7 +91,8 @@ internal class PageColumns(context: Context, attrs: AttributeSet) : LinearLayout
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        val reflow = laidOutHorizontal != null && laidOutHorizontal != horizontal &&
+        val reflow = laidOutHorizontal != null &&
+            (laidOutHorizontal != horizontal || laidOutWidth != right - left) &&
             isShown && ValueAnimator.areAnimatorsEnabled()
         val positions = if (reflow) (0 until childCount).map { index ->
             val child = getChildAt(index)
@@ -99,6 +101,7 @@ internal class PageColumns(context: Context, attrs: AttributeSet) : LinearLayout
         if (reflow || !ValueAnimator.areAnimatorsEnabled()) resetMotion()
         super.onLayout(changed, left, top, right, bottom)
         laidOutHorizontal = horizontal
+        laidOutWidth = right - left
         if (!reflow) return
         for (index in positions.indices) {
             val child = getChildAt(index)
@@ -128,6 +131,7 @@ internal class PageColumns(context: Context, attrs: AttributeSet) : LinearLayout
     override fun onDetachedFromWindow() {
         resetMotion()
         laidOutHorizontal = null
+        laidOutWidth = 0
         super.onDetachedFromWindow()
     }
 
